@@ -1,7 +1,7 @@
 """
 応募動画（90秒以内）を作る。?demo=1 を Playwright で自動操作して録画し、場面ごとに切り出して編集する
 
-  python make_draft_video.py                → 録画 → 編集（draft_video_v3.mp4 と draft_video_v3_scenes.txt）
+  python make_draft_video.py                → 録画 → 編集（draft_video_v4.mp4 と draft_video_v4_scenes.txt）
   python make_draft_video.py --edit         → 録画はせず、前回の録画（screenshots/draft/）から編集だけやり直す
 
 本番の写真を使うとき（省くと test_photos/ の仮の画像）:
@@ -37,8 +37,8 @@ from mapgen import font as jp_font
 ROOT = Path(__file__).parent
 WORK = ROOT / "screenshots" / "draft"
 CACHE = ROOT / "webdata" / "cache"
-OUT_MP4 = ROOT / "draft_video_v3.mp4"
-OUT_LIST = ROOT / "draft_video_v3_scenes.txt"
+OUT_MP4 = ROOT / "draft_video_v4.mp4"
+OUT_LIST = ROOT / "draft_video_v4_scenes.txt"
 W, H, FPS = 1920, 1080, 30
 SCALE = 2                   # 録画の表示倍率（画面の座標は 1920×1080 のまま、録画は 3840×2160）
 CW, CH = 1920, 960          # アプリの画面を置く領域（下の 120px は字幕の帯）
@@ -139,6 +139,39 @@ def ease_move(page, sx, sy, tx, ty, steps, wait, ms):
 LAST_OBJ = "() => { const o = state.objects[state.objects.length - 1]; return [o.cx, o.cy]; }"
 
 
+# 録画には本物のマウスポインターが映らないので、画面の中に矢印を描く（動いている間だけ見え、押すと輪が広がる）
+FAKE_CURSOR = r"""(() => { const mk = () => {
+  if (document.getElementById('fakeCursor')) return;
+  const c = document.createElement('div'); c.id = 'fakeCursor';
+  c.innerHTML = '<svg width="30" height="36" viewBox="0 0 28 34"><path d="M3 2 L3 26 L9 20.5 L13.5 31 L18 29 L13.5 18.8 L22 18.8 Z" fill="#111" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>';
+  c.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;opacity:0;transition:opacity .25s';
+  const ring = document.createElement('div');
+  ring.style.cssText = 'position:fixed;left:0;top:0;width:40px;height:40px;margin:-20px 0 0 -20px;border:3px solid rgba(37,99,235,.9);border-radius:50%;z-index:2147483646;pointer-events:none;opacity:0';
+  document.documentElement.append(c, ring);
+  let t = null;
+  const show = (x, y) => { c.style.transform = `translate(${x - 3}px, ${y - 2}px)`; c.style.opacity = 1;
+    clearTimeout(t); t = setTimeout(() => (c.style.opacity = 0), 1400); };
+  for (const ev of ['mousemove', 'pointermove', 'dragover']) window.addEventListener(ev, (e) => show(e.clientX, e.clientY), true);
+  window.addEventListener('mousedown', (e) => { show(e.clientX, e.clientY);
+    ring.style.left = e.clientX + 'px'; ring.style.top = e.clientY + 'px';
+    ring.animate([{ opacity: 1, transform: 'scale(.4)' }, { opacity: 0, transform: 'scale(1.3)' }], { duration: 450 }); }, true);
+}; if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mk); else mk(); })();"""
+
+# 場面2：Gemini の読み取った枠を1つずつ浮かび上がらせる（部屋 → ドア・窓 → 設備の順。録画のための演出で、アプリは変えない）
+HIDE_BOXES = "() => { const s = document.createElement('style'); s.id = 'revealHide';"              " s.textContent = '#plan g.box { opacity: 0; }'; document.head.appendChild(s); }"
+REVEAL_BOXES = """() => {
+  const all = [...document.querySelectorAll('#plan g.box')];
+  const top = (g) => g.getBBox().y;
+  const rooms = all.filter((g) => g.classList.contains('room')).sort((a, b) => top(a) - top(b));
+  const doors = all.filter((g) => g.classList.contains('door') || g.classList.contains('window')).sort((a, b) => top(a) - top(b));
+  const rest = all.filter((g) => !rooms.includes(g) && !doors.includes(g)).sort((a, b) => top(a) - top(b));
+  let t = 0;
+  const show = (g, step) => { setTimeout(() => { g.style.transition = 'opacity .3s'; g.style.opacity = 1; }, t); t += step; };
+  rooms.forEach((g) => show(g, 300)); doors.forEach((g) => show(g, 90)); rest.forEach((g) => show(g, 60));
+  setTimeout(() => document.getElementById('revealHide')?.remove(), t + 400);
+  return t + 400; }"""
+
+
 def new_context(browser, **kw):
     return browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=SCALE, **kw)
 
@@ -166,7 +199,7 @@ def direct_positions(browser):
     return pos
 
 
-def place_slowly(page, key, img_xy, action, final, wait, slow=False, mark=None):
+def place_slowly(page, key, img_xy, action, final, wait, slow=False, mark=None, rects=None):
     """パレットから間取りの右端（壁の外の空いた所）に置き、ポインターでゆっくり final（画像の座標）まで運ぶ。
     （パレットからのドラッグは HTML5 のドラッグ＆ドロップで、録画には動きが映らないため。
      家具を動かす操作はポインターの移動量だけ動くので、落とした直後の位置から final までの差だけ動かす）
@@ -181,11 +214,35 @@ def place_slowly(page, key, img_xy, action, final, wait, slow=False, mark=None):
     tx, ty = sx + (b[0] - a[0]), sy + (b[1] - a[1])
     if mark:
         mark("drag_a")
-    ease_move(page, sx, sy, tx, ty, 48 if slow else 26, wait, 30 if slow else 22)
-    if action:
-        wait(350 if slow else 150)
+    ease_move(page, sx, sy, tx, ty, 30 if slow else 26, wait, 38 if slow else 22)
+    if mark:
+        mark("drag_b")
+    if action and slow:  # 回転ボタンまでポインターをゆっくり運んで押す（回転は 0.3 秒のアニメーション）
+        wait(250)
+        facing0 = page.evaluate("() => state.objects[state.objects.length - 1].facing")
+        page.evaluate(f"document.getElementById('{action}').scrollIntoView({{block: 'center'}})")  # 下の帯に隠れないよう中ほどへ
+        wait(200)
+        b = page.locator(f"#{action}").bounding_box()
+        bx, by = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+        if rects is not None:
+            rects[f"rot_{key}"] = union([tx - 45, ty - 45, tx + 45, ty + 45], [b["x"], b["y"], b["x"] + b["width"], b["y"] + b["height"]])
+        for i in range(1, 25):
+            u = smooth(i / 24)
+            page.mouse.move(tx + (bx - tx) * u, ty + (by - ty) * u)
+            wait(30)
+        wait(200)
+        if mark:
+            mark("click")
+        page.mouse.down()
+        wait(90)
+        page.mouse.up()  # 同じボタンの上で押して離す＝クリック
+        wait(100)
+        if page.evaluate("() => state.objects[state.objects.length - 1].facing") == facing0:
+            raise SystemExit(f"回転ボタン（#{action}）を押せていません（ボタンの位置 {bx:.0f}, {by:.0f}）")
+    elif action:
+        wait(150)
         page.click(f"#{action}")
-    wait(700 if slow else 250)
+    wait(900 if slow else 250)
     return [min(sx, tx), min(sy, ty), max(sx, tx), max(sy, ty)]
 
 
@@ -219,13 +276,18 @@ def run_flow(page, ph, finals, wait, scroll, mark=None, rects=None, marks=None):
     rects = {} if rects is None else rects
     marks = {} if marks is None else marks
 
-    # 場面2：読み込み → 枠 → K を選ぶ（つまみが東の壁）→ ゆっくりドラッグ → 玄関の右の辺
+    # 場面2：読み込み → Gemini の枠が1つずつ浮かぶ → K を選ぶ（つまみが東の壁）→ ゆっくりドラッグ → 玄関の右の辺
     mark("s2_a")
     wait(500)
+    if rec:
+        page.evaluate(HIDE_BOXES)
     page.click("#sampleBtn")
     page.wait_for_selector("g.box", state="attached")
     mark("s2_boxes")
-    wait(1500 if rec else 300)
+    if rec:
+        wait(page.evaluate(REVEAL_BOXES))
+    mark("s2_revealed")
+    wait(500 if rec else 300)
     rects["plan"] = img_rect(page, 0, 0, 492, 1176)
     page.locator("#itemList li").filter(
         has=page.locator("xpath=self::li[normalize-space(text())='K']")).first.click()
@@ -239,11 +301,11 @@ def run_flow(page, ph, finals, wait, scroll, mark=None, rects=None, marks=None):
     ease_move(page, sx, sy, tx, sy, 60 if rec else 12, wait, 25 if rec else 15)
     mark("s2_drag_b")
     wait(700 if rec else 200)
-    ts.drag_handle(page, "玄関", "e", ts.S1K(3.2, 0)[0])
+    ts.drag_handle(page, "玄関", "e", ts.S1K(2.0, 0)[0])  # 靴箱 SB の東の外壁まで
     wait(800 if rec else 200)
     mark("s2_b")
 
-    # 場面3：家具と備蓄を置く（ベッドと冷蔵庫は寄ってゆっくり、残りは早送り）→ 備蓄品の写真を読み取る
+    # 場面3：家具と備蓄を置く（ベッドと冷蔵庫は寄ってゆっくり。残りは映さない）→ 備蓄品の写真を読み取る
     page.click("#confirmBtn")
     page.wait_for_selector("#paletteFurniture .pal")
     wait(300)
@@ -255,11 +317,13 @@ def run_flow(page, ph, finals, wait, scroll, mark=None, rects=None, marks=None):
         if slow:
             mark(f"s3_{key}_a")
         path = place_slowly(page, key, xy, action, final, wait, slow=slow,
-                            mark=(lambda n, k=key: mark(f"s3_{k}_{n}")) if slow else None)
+                            mark=(lambda n, k=key: mark(f"s3_{k}_{n}")) if slow else None, rects=rects)
         if slow:
             mark(f"s3_{key}_b")
             rects[f"move_{key}"] = path
+    wait(1600 if rec else 0)  # ポインターが消えてから「全部置き終わった状態」を撮る
     mark("s3_placed")
+    wait(800 if rec else 0)
     page.mouse.click(*ts.to_client(page, *ts.FOOD_XY))
     page.wait_for_selector("#stockBox:not([hidden])")
     scroll("document.querySelector('#stockBox').offsetTop - 120")
@@ -273,7 +337,11 @@ def run_flow(page, ph, finals, wait, scroll, mark=None, rects=None, marks=None):
     scroll("document.querySelector('#stockBox').offsetTop - 120")
     wait(400)
     mark("s3_read")
-    rects["stock_table"] = union(rect_of(page, "#stockMeta"), rect_of(page, "#stockItems"))
+    # 期限が「不明」の品があり、その理由の注意書きが出ているときは、注意書きを切り抜きから外す（表だけ）
+    note_unknown = page.evaluate("""() => document.querySelectorAll('#stockMeta > div').length > 1 &&
+        [...document.querySelectorAll('#stockItems input[data-k=expiry]')].some((i) => i.value.trim() === '不明')""")
+    rects["stock_table"] = rect_of(page, "#stockItems") if note_unknown else         union(rect_of(page, "#stockMeta"), rect_of(page, "#stockItems"))
+    marks["stock_note_cut"] = note_unknown
     wait(2500 if rec else 200)
     mark("s3_b")
     marks["stock_src"] = page.inner_text("#stockMeta")
@@ -288,7 +356,7 @@ def run_flow(page, ph, finals, wait, scroll, mark=None, rects=None, marks=None):
     # 場面1の素材：判定前の間取り（家具を置いた状態）
     page.mouse.click(*ts.to_client(page, *ts.EMPTY_XY))
     scroll("0")
-    wait(500)
+    wait(1900 if rec else 100)  # ポインターが消えるのを待つ
     mark("s1_a")
     rects["plan_only"] = img_rect(page, 0, 40, 492, 1176)
     wait(1500 if rec else 100)
@@ -357,7 +425,7 @@ def run_flow(page, ph, finals, wait, scroll, mark=None, rects=None, marks=None):
     page.click("#compareBtn")
     page.wait_for_selector("#compareStage:not([hidden])")
     mark("s6_cmp")
-    cor = (*ts.S1K(-0.9, -0.3), *ts.S1K(2.6, 4.7))  # 冷蔵庫と玄関への通路のまわり（左右で同じ範囲）
+    cor = (*ts.S1K(-1.9, -0.4), *ts.S1K(2.5, 4.7))  # 冷蔵庫と玄関への通路のまわり（左右で同じ範囲。経路のラベルまで入れる）
     rects["cmp_a"], rects["cmp_b"] = svg_rect(page, "cmpA", *cor), svg_rect(page, "cmpB", *cor)
     rects["cmp_plans"] = union(rect_of(page, "#cmpA"), rect_of(page, "#cmpB"))
     wait(6800 if rec else 300)
@@ -406,6 +474,7 @@ def record(ph):
         finals = direct_positions(browser)
         ctx = new_context(browser, accept_downloads=True, record_video_dir=str(WORK),
                           record_video_size={"width": W * SCALE, "height": H * SCALE})
+        ctx.add_init_script(FAKE_CURSOR)
         page = ctx.new_page()
         t0 = time.time()
         mark = lambda name: marks.__setitem__(name, round(time.time() - t0, 2))  # noqa: E731
@@ -491,8 +560,8 @@ class Clip:
     """録画の区間 [a, b] を dur 秒で見せる（b を省くと a のコマで止める）。カメラは cam0 → cam1 へなめらかに動く。
     kind="pair"：左右の間取りを同じ範囲で切り抜いて並べる（cam0 = 左の枠、cam1 = 右の枠。dz で少しずつ寄る）"""
 
-    def __init__(self, dur, a, b=None, cam0=FULL, cam1=None, kind="rec", dz=0.0):
-        self.dur, self.a, self.b = round(dur, 2), a, (a if b is None else b)
+    def __init__(self, dur, a, b=None, cam0=FULL, cam1=None, kind="rec", dz=0.0, xfade=0.0):
+        self.dur, self.a, self.b, self.xfade = round(dur, 2), a, (a if b is None else b), xfade
         self.cam0, self.cam1, self.kind, self.dz = cam0, (cam0 if cam1 is None else cam1), kind, dz
 
     @property
@@ -552,9 +621,10 @@ def focus(rect, pad=36, min_h=260):
     return (x0, y0, x0 + w, y0 + h)
 
 
-def exact(rect, pad=0):
-    """rect そのもの（縦横の比は変えない。余りは帯の色）"""
-    return (rect[0] - pad, rect[1] - pad, rect[2] + pad, rect[3] + pad)
+def exact(rect, pad=0, pady=None):
+    """rect そのもの（縦横の比は変えない。余りは帯の色）。pady を指定すると上下の余白だけ変える（隣の行を入れない）"""
+    py = pad if pady is None else pady
+    return (rect[0] - pad, rect[1] - py, rect[2] + pad, rect[3] + py)
 
 
 def view(frame, box, scale, aw=CW, ah=CH):
@@ -645,7 +715,8 @@ def scenes(m, r):
     plan = focus(r["plan"], pad=30)
     k = focus(r["k_area"], pad=20)
     cor = focus(r["corridor"], pad=20)
-    stock = focus(r["stock_table"], pad=24)
+    cut = m.get("stock_note_cut")
+    stock = exact(r["stock_table"], 30, 0) if cut else focus(r["stock_table"], pad=24)
     meas = focus(r["measure"], pad=24)
     shield = focus(r["shield"], pad=0)
     card = focus(r["card_entr"], pad=30)
@@ -655,15 +726,35 @@ def scenes(m, r):
     tight = lambda rect, pad: focus(rect, pad=pad)  # noqa: E731
     move = {key: focus(r[f"move_{key}"], pad=110, min_h=330) for key in ("bed", "fridge")}
 
-    # 場面3：ベッドと冷蔵庫は寄って、運ぶところをゆっくり見せる（録画は 4K で操作が遅くなるので、最大 2.2・2.4 秒に縮める）。
-    # 残り5件は早送りで秒数を合わせる
+    # 場面2：枠が浮かぶところはほぼ録画と同じ速さ。最後の部分で秒数を合わせる
+    d2 = 10.5
+    reveal = min(3.6, round(m["s2_revealed"] - m["s2_boxes"] + 0.3, 1))  # 長いときは少しだけ速める
+    s2_last = round(d2 - (0.8 + reveal + 1.6 + 2.4), 2)
+    if s2_last < 1.4:
+        raise SystemExit(f"場面2が長すぎます（最後の部分が {s2_last:.1f} 秒）")
+
+    # 場面3：ベッドと冷蔵庫は寄って、運ぶところをゆっくり見せる（録画は 4K で操作が遅いので、少し縮める）。
+    # 冷蔵庫は回転ボタンまでポインターを運んで押す。残りの5件は映さず、「全部置き終わった状態」へゆっくり切り替える
     d3 = 12.0
-    cap = {"bed": 2.2, "fridge": 2.4}
-    real = {key: min(cap[key], round(m[f"s3_{key}_b"] - m[f"s3_{key}_drag_a"], 1)) for key in ("bed", "fridge")}
-    s3_fixed = 0.9 + real["bed"] + 0.8 + real["fridge"] + 1.0 + 1.0 + 2.4
-    fast = round(d3 - s3_fixed, 2)
-    if fast < 1.0:
-        raise SystemExit(f"場面3が長すぎます（早送りの部分が {fast:.1f} 秒）")
+    span = lambda a, b, cap: min(cap, round(m[b] - m[a], 1))  # noqa: E731
+    bed_d, fr_d = span("s3_bed_drag_a", "s3_bed_b", 1.6), span("s3_fridge_drag_a", "s3_fridge_drag_b", 1.5)
+    rot = focus(r["rot_fridge"], pad=30)  # 冷蔵庫と回転ボタンが両方入る枠
+    click = m["s3_fridge_click"]
+    s3_last = round(d3 - (0.7 + bed_d + 0.6 + fr_d + 1.0 + 0.9 + 0.7 + 1.2 + 0.9 + 0.9), 2)
+    if s3_last < 2.0:
+        raise SystemExit(f"場面3が長すぎます（備蓄の表の部分が {s3_last:.1f} 秒）")
+    s3 = [Clip(0.7, m["s3_bed_a"], m["s3_bed_drag_a"], plan, move["bed"]),           # ベッドを置いて寄る
+          Clip(bed_d, m["s3_bed_drag_a"], m["s3_bed_b"], move["bed"]),               # ゆっくり運ぶ
+          Clip(0.6, m["s3_fridge_a"], m["s3_fridge_drag_a"], move["bed"], move["fridge"]),
+          Clip(fr_d, m["s3_fridge_drag_a"], m["s3_fridge_drag_b"], move["fridge"]),  # 冷蔵庫を運ぶ
+          Clip(1.0, m["s3_fridge_drag_b"], click - 0.25, move["fridge"], rot),       # 回転ボタンへポインターを運ぶ
+          Clip(0.9, click - 0.25, click + 0.55, rot),                                 # 押す → 0.3 秒で回る
+          Clip(0.7, click + 0.55, m["s3_fridge_b"], rot, move["fridge"]),            # 回った冷蔵庫に戻る
+          Clip(1.2, m["s3_placed"], m["s3_placed"] + 0.6, plan, shrink(plan, 1.03), xfade=0.9),  # 全部置き終わった状態へ
+          Clip(0.9, m["s3_stock"], m["s3_read"]),
+          Clip(0.9, m["s3_read"], m["s3_read"] + 1.0, FULL, stock),
+          Clip(s3_last, m["s3_read"] + 1.0, m["s3_b"] - 0.4, stock,  # 終わりは少し手前まで（次の操作が始まる前）
+               exact(r["stock_table"], 12, 0) if cut else tight(r["stock_table"], 10))]
 
     b = before  # 対策前の写真があるときは、各部分を少しずつ短くして場面5を 13 秒にする（なければ 12 秒）
     s5 = ([Clip(1.0, m["s5_a"], m["s5_before"]),
@@ -683,26 +774,19 @@ def scenes(m, r):
          "text": "真っ暗な部屋から、あなたは玄関まで逃げられますか？",
          "clips": [Clip(6, m["s1_a"], kind="night")]},
         {"no": 2, "title": "Gemini が間取り図を読む",
-         "label": "Gemini が部屋・ドア・つながりを読み取る（実際は約1〜2分）",
+         "label": "青い枠が、Gemini の読み取った部屋（橙はドア）",
          "text": "間取り図を渡すと、Gemini が部屋やドア、\nどこがつながっているかまで読み取ります。",
-         "clips": [Clip(1.2, m["s2_a"], m["s2_boxes"]),
-                   Clip(1.6, m["s2_boxes"], m["s2_ksel"], FULL, plan),
-                   Clip(2.0, m["s2_ksel"], m["s2_drag_a"], plan, k),      # K を選び、東の壁のつまみへ寄る
-                   Clip(2.4, m["s2_drag_a"], m["s2_drag_b"], k),           # ゆっくりドラッグ
-                   Clip(2.8, m["s2_drag_b"], m["s2_b"], k, plan)]},        # 玄関の右の辺も直して、引く
+         "clips": [Clip(0.8, m["s2_a"], m["s2_boxes"], FULL, plan),
+                   Clip(reveal, m["s2_boxes"], m["s2_revealed"] + 0.3, plan, shrink(plan, 1.03)),  # 枠が1つずつ浮かぶ
+                   Clip(1.6, m["s2_revealed"] + 0.3, m["s2_drag_a"], shrink(plan, 1.03), k),  # K を選び、東の壁のつまみへ寄る
+                   Clip(2.4, m["s2_drag_a"], m["s2_drag_b"], k),                            # ゆっくりドラッグ
+                   Clip(s2_last, m["s2_drag_b"], m["s2_b"], k, plan)]},                    # 玄関の右の辺も直して、引く
         {"no": 3, "title": "家具と備蓄を置く",
          "text": "家具や備蓄を置き、備蓄品は写真から\nGemini が品名と数を読み取ります。",
-         "clips": [Clip(0.9, m["s3_bed_a"], m["s3_bed_drag_a"], plan, move["bed"]),          # ベッドを置いて寄る
-                   Clip(real["bed"], m["s3_bed_drag_a"], m["s3_bed_b"], move["bed"]),         # ゆっくり運ぶ
-                   Clip(0.8, m["s3_fridge_a"], m["s3_fridge_drag_a"], move["bed"], move["fridge"]),
-                   Clip(real["fridge"], m["s3_fridge_drag_a"], m["s3_fridge_b"], move["fridge"]),  # 運んで向きを変える
-                   Clip(fast, m["s3_rest_a"], m["s3_placed"], move["fridge"], plan),           # 残り5件は早送り
-                   Clip(1.0, m["s3_stock"], m["s3_read"]),
-                   Clip(1.0, m["s3_read"], m["s3_read"] + 1.0, FULL, stock),
-                   Clip(2.4, m["s3_read"] + 1.0, m["s3_b"], stock, tight(r["stock_table"], 10))]},
+         "clips": s3},
         {"no": 4, "title": "地震の判定（対策前）",
          "text": "冷蔵庫が倒れると、玄関への唯一の通路がふさがり、\n玄関の水にも届きません。",
-         "clips": [Clip(1.2, m["s4_a"], m["s4_click"]),
+         "clips": [Clip(1.2, m["s4_a"], m["s4_click"], xfade=0.5),  # 場面3の終わりから短いクロスフェード
                    Clip(1.3, m["s4_click"], m["s4_click"] + 1.3, FULL, cor),
                    Clip(4.8, m["s4_click"] + 1.3, m["s4_anim_b"], cor, tight(r["corridor"], 0)),
                    Clip(0.9, m["s4_anim_b"], m["s4_cards"], tight(r["corridor"], 0), FULL),
@@ -722,8 +806,8 @@ def scenes(m, r):
         {"no": 7, "title": "Gemini の助言",
          "text": "冷蔵庫の固定を確かめたうえで、ハザード情報から\n次に備えることを Gemini が提案します。",
          "clips": [Clip(1.6, m["s7_a"], m["s7_a"] + 1.0, FULL, focus(r["advice_all"], pad=10)),
-                   Clip(1.4, m["s7_a"] + 1.0, m["s7_a"] + 1.8, focus(r["advice_all"], pad=10), exact(para, 30)),
-                   Clip(7.0, m["s7_a"] + 1.8, m["s7_b"], exact(para, 30), para)]},
+                   Clip(1.4, m["s7_a"] + 1.0, m["s7_a"] + 1.8, focus(r["advice_all"], pad=10), exact(para, 30, 0)),
+                   Clip(7.0, m["s7_a"] + 1.8, m["s7_b"], exact(para, 30, 0), para)]},
         {"no": 8, "title": "締め",
          "text": "印刷して貼れる防災マップと、定期点検で、\nわが家の防災を続けられます。",
          "clips": [Clip(2.5, 0, kind="map"), Clip(2.5, m["s8_insp_a"], m["s8_insp_b"]), Clip(3.0, 0, kind="title")]},
@@ -759,12 +843,13 @@ def edit(marks, rects, scale):
                            stdin=subprocess.PIPE)
     night_txt = text_png("深夜2時、震度6強。", 118, 24, stroke=6)
     black = Image.new("RGB", (W, H))
-    rows, t, n_out = [], 0.0, 0
+    rows, t, n_out, last = [], 0.0, 0, None
     for s in plan_scenes:
         dur = round(sum(c.dur for c in s["clips"]), 2)
         canvas, ah = base_canvas(s["text"], s.get("label"))
         for c in s["clips"]:
             nf = int(round(c.dur * FPS))
+            nx = int(round(c.xfade * FPS))  # 直前のコマから、このクリップへクロスフェードするコマ数
             reader = Reader(rec, c.a, c.b, scale) if c.kind in ("rec", "night", "pair") else None
             fixed = still_map(ah) if c.kind == "map" else title_card() if c.kind == "title" else None
             for i in range(nf):
@@ -791,12 +876,18 @@ def edit(marks, rects, scale):
                             txt = night_txt.copy()
                             txt.putalpha(txt.getchannel("A").point(lambda v: int(v * a)))
                             out.paste(txt, ((W - txt.width) // 2, (ah - txt.height) // 2 - 10), txt)
+                if i < nx and last is not None:  # 画面の部分だけ重ねる（字幕は重ねると読めないので切り替える）
+                    mixed = Image.blend(last, out, smooth((i + 1) / (nx + 1)))
+                    mixed.paste(out.crop((0, ah, W, H)), (0, ah))
+                    out = mixed
                 if n_out < 15:  # 最初のフェードイン・最後のフェードアウト
                     out = Image.blend(black, out, n_out / 15)
                 elif n_out >= total - 18:
                     out = Image.blend(black, out, max(0.0, (total - 1 - n_out) / 18))
                 enc.stdin.write(out.tobytes())
                 n_out += 1
+                if i == nf - 1:
+                    last = out
             if reader:
                 reader.close()
         moving = sum(c.dur for c in s["clips"] if c.moving)

@@ -40,13 +40,13 @@ def S1K(x_m, y_m):
 
 
 FRIDGE_XY = S1K(0.35, 2.01)   # 冷蔵庫置場
-WATER_XY = S1K(1.85, 0.60)    # 玄関
-FOOD_XY = S1K(2.30, 0.70)     # 玄関
+WATER_XY = S1K(1.72, 0.82)    # 玄関（上がり框の先の床。北側は靴箱）
+FOOD_XY = S1K(1.72, 0.57)     # 玄関（同上。水の北）
 LIGHT_XY = S1K(2.60, 6.00)    # 洋室の東側
 EXT_XY = S1K(1.75, -0.45)     # 玄関ドアの外（共用廊下）
 EMPTY_XY = S1K(1.90, 6.60)    # 洋室の空いている所（選択を外すときにクリック）
 PLACEMENTS = [
-    ("bed", S1K(0.52, 6.40), None),           # 西の壁沿い、頭は北
+    ("bed", S1K(0.64, 6.36), None),           # 西の壁沿い（壁に重ならないよう少し内側）、頭は北
     ("fridge", FRIDGE_XY, "rotL"),            # 冷蔵庫置場、正面を東へ（倒れると K の通路をふさぐ）
     ("water", WATER_XY, None),
     ("food", FOOD_XY, None),
@@ -135,14 +135,14 @@ def load_and_fix(page, shots, detect_timeout=30_000):
         page.evaluate("document.querySelector('.panel').scrollTop = 0")
 
     # STEP 2：Gemini の読み違い（sample_1k_gemini.json）を直す
-    #   K の右の辺 → WC・UB の西の壁（x = 1.6m）、玄関の右の辺 → 東の壁（x = 3.2m。Gemini は土間だけを玄関とした）
+    #   K の右の辺 → WC・UB の西の壁（x = 1.6m）、玄関の右の辺 → 靴箱 SB の東の外壁（x = 2.0m。Gemini は土間だけを玄関とした）
     if shots:  # K を選ぶと、右の辺のつまみが東の壁に出る（広すぎる）
         page.locator("#itemList li").filter(
             has=page.locator("xpath=self::li[normalize-space(text())='K']")).first.click()
         page.wait_for_timeout(300)
         page.screenshot(path=OUT / "02c_k_selected.png")
     drag_handle(page, "K", "e", S1K(1.6, 0)[0])
-    drag_handle(page, "玄関", "e", S1K(3.2, 0)[0])
+    drag_handle(page, "玄関", "e", S1K(2.0, 0)[0])
     page.wait_for_timeout(300)
     if shots:
         page.screenshot(path=OUT / "03_fixed.png")
@@ -722,7 +722,7 @@ ALARM_XY = S1K(2.10, 7.00)
 BAG_XY = S1K(0.95, 0.50)
 EQUIP_1K = [
     ("alarm", ALARM_XY),            # 洋室の天井
-    ("breaker", S1K(2.10, 0.20)),   # 玄関
+    ("breaker", S1K(1.85, 0.92)),   # 玄関
     ("gas", S1K(0.80, 3.60)),       # コンロの横
     ("valve", S1K(0.25, 0.50)),     # MB（メーターボックス）の中
     ("bag", BAG_XY),                # 玄関の土間

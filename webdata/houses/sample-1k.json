@@ -6,7 +6,7 @@
   "floors": [
     {
       "id": "1F",
-      "plan_id": "904d39179095e665",
+      "plan_id": "c81be7bb6da916d5",
       "scale": {
         "room": "洋室 6.2帖",
         "area_m2": 10
@@ -16,7 +16,7 @@
   "objects": [],
   "history": [],
   "created": "2026-11-13 17:17:24",
-  "updated": "2026-11-17 13:30:00",
+  "updated": "2026-11-17 18:32:31",
   "household": {
     "adult": 1,
     "child": 0,

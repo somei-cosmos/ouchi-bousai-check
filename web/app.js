@@ -507,6 +507,14 @@ function drawFurniture(parent, o) {
   obstacles.push(R);
   const [ocx, ocy] = T(o.cx, o.cy);
   const g = el("g", { class: `obj${o.id === state.objSel ? " sel" : ""}` }, parent);
+  if (rotAnim?.id === o.id) { // 向きを変えた直後：前の向きから 0.3 秒で回して見せる（途中で描き直しても続きから）
+    const t = performance.now() - rotAnim.t;
+    if (t < 300) {
+      g.classList.add("rotating");
+      g.style.setProperty("--rot0", `${-rotAnim.step * 90}deg`);
+      g.style.animationDelay = `${-t}ms`;
+    } else rotAnim = null;
+  }
   el("rect", { class: "base", x: r.x0, y: r.y0, width: r.x1 - r.x0, height: r.y1 - r.y0, rx: 1.5 }, g);
   const fs = px(16);
   if (o.bed) {
@@ -986,10 +994,12 @@ for (const [k, id] of [["w", "objW"], ["d", "objD"], ["h", "objH"]]) {
     if (o && v > 0) { o[k] = v; invalidate(); render(); }
   };
 }
+let rotAnim = null; // 向きを変えたときの回転の演出 { id, step, t }
 function rotate(step) {
   const o = state.objects.find((x) => x.id === state.objSel);
   if (!o) return;
   o.facing = DIRS[(DIRS.indexOf(o.facing) + step + 4) % 4];
+  rotAnim = { id: o.id, step, t: performance.now() };
   invalidate();
   render();
 }
@@ -1206,15 +1216,17 @@ $("judgeBtn").onclick = runJudge;
 // ---------- STEP 4: 判定の要点 ----------
 function routeCard(title, r) {
   if (!r) return null;
+  const dest = title.replace(/へ.*$/, ""); // 「玄関へ避難」→「玄関」
+  const usual = `地震がなければ${dest}まで ${r["ふだんの距離_m"]}m`;
   if (r["ふだんの距離_m"] == null) {
     return { level: "warn", icon: "?", title, main: "ふだんの経路が見つかりません", sub: "枠や部屋のつながりを確認してください" };
   }
   if (r["地震後に到達できる"]) {
     return { level: "safe", icon: "✓", title, main: `行ける（約 ${r["地震後の距離_m"]}m）`,
-      sub: r["地震後の距離_m"] > r["ふだんの距離_m"] + 0.05 ? `倒れた家具をよけて遠回り（ふだんは ${r["ふだんの距離_m"]}m）` : "" };
+      sub: r["地震後の距離_m"] > r["ふだんの距離_m"] + 0.05 ? `倒れた家具をよけて遠回り（${usual}）` : "" };
   }
   return { level: "danger", icon: "✕", title, main: "行けない",
-    sub: `${(r["ふさいでいる家具"] || []).join("・")}がふさぐ（ふだんは ${r["ふだんの距離_m"]}m）` };
+    sub: `${(r["ふさいでいる家具"] || []).join("・")}がふさぐ（${usual}）` };
 }
 function judgeCards(R) {
   const cards = [];
@@ -1675,9 +1687,9 @@ function renderCompare(animate = false) {
 }
 function playCompare() { renderCompare(true); }
 
-function verdict(r) {
+function verdict(r, dest) {
   if (!r) return null;
-  if (r["地震後に到達できる"]) return { ok: true, text: `行ける（${r["地震後の距離_m"]}m）` };
+  if (r["地震後に到達できる"]) return { ok: true, text: `行ける（${dest}まで ${r["地震後の距離_m"]}m）` };
   return { ok: false, text: r["ふだんの距離_m"] == null ? "経路なし" : "行けない" };
 }
 function compareRows(A, B) {
@@ -1686,8 +1698,8 @@ function compareRows(A, B) {
   const ba = bedHit(A), bb = bedHit(B);
   rows.push({ k: "寝る位置", a: { ok: !ba.length, text: ba.length ? `${ba.join("・")}が倒れてくる` : "安全" },
     b: { ok: !bb.length, text: bb.length ? `${bb.join("・")}が倒れてくる` : "安全" } });
-  rows.push({ k: "玄関へ避難", a: verdict(A["c_玄関への避難経路"]), b: verdict(B["c_玄関への避難経路"]) });
-  if (A["d_バルコニーへの避難経路"]) rows.push({ k: "バルコニーへ", a: verdict(A["d_バルコニーへの避難経路"]), b: verdict(B["d_バルコニーへの避難経路"]) });
+  rows.push({ k: "玄関へ避難", a: verdict(A["c_玄関への避難経路"], "玄関"), b: verdict(B["c_玄関への避難経路"], "玄関") });
+  if (A["d_バルコニーへの避難経路"]) rows.push({ k: "バルコニーへ", a: verdict(A["d_バルコニーへの避難経路"], "バルコニー"), b: verdict(B["d_バルコニーへの避難経路"], "バルコニー") });
   const reach = (R) => R["e_備蓄品・懐中電灯"].filter((i) => i["地震後に到達できる"] && !i["下敷きになる"].length).length;
   const n = B["e_備蓄品・懐中電灯"].length;
   rows.push({ k: "備蓄品・明かり", a: { ok: reach(A) === n, text: `${reach(A)} / ${n} 件に届く` }, b: { ok: reach(B) === n, text: `${reach(B)} / ${n} 件に届く` } });
@@ -2040,7 +2052,7 @@ function mapPayload() {
   const routeLines = (cc, dd, who) => {
     const out = [];
     out.push(`${who}① 玄関へ：` + (cc["地震後に到達できる"] ? `約 ${cc["地震後の距離_m"]}m（地震後も通れる想定）`
-      : `ふだんは約 ${cc["ふだんの距離_m"]}m。${(cc["ふさいでいる家具"] || []).join("・")}が倒れるとふさがる（×の所）。`));
+      : `地震がなければ約 ${cc["ふだんの距離_m"]}m。${(cc["ふさいでいる家具"] || []).join("・")}が倒れるとふさがる（×の所）。`));
     if (dd) out.push(`${who}② ` + (dd["地震後に到達できる"] ? `玄関が使えないとき：バルコニーへ 約 ${dd["地震後の距離_m"]}m` : "バルコニーへも行けない想定です。"));
     return out;
   };

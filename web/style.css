@@ -279,6 +279,9 @@ input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color:
   .stage { height: 70vh; }
 }
 .obj .base { transform-box: fill-box; transform-origin: center; }
+/* 向きを変えたときに 0.3 秒で回る（--rot0 = 前の向きの角度） */
+.obj.rotating { transform-box: fill-box; transform-origin: center; animation: objRot .3s ease-out both; }
+@keyframes objRot { from { transform: rotate(var(--rot0)); } to { transform: rotate(0deg); } }
 
 /* 1920×1080 での撮影向け：パネルの文字を少し大きく */
 @media (min-width: 1600px) {
