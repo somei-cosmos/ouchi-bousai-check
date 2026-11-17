@@ -117,6 +117,10 @@ git config core.hooksPath scripts/hooks
 - API キーの形式（`AIza…`）の文字列、`GEMINI_API_KEY` に値を書いた行、環境変数 `GEMINI_API_KEY` の値と同じ文字列
 - `webdata/photos/`・`webdata/uploads/`・`webdata/maps/`、サンプル以外の家のデータ、デモ用の6件以外の保存済みの結果
 - 画像・PDF・動画のうち、`test_photos/`・`docs/images/`・サンプルの図面以外のもの
+- 初期化していないサンプルの家（`sample-1k`・`sample-house` に家具・判定の履歴が残っている、場所がデモ用の地点でない）。
+  デモを動かしたあとは、アプリの起動中に `POST /api/houses/sample-1k/reset`（`sample-house` も同じ）で初期化してからコミットしてください
+
+フックは Python（3.8 以上）でサンプルの家の JSON を確かめます。
 
 ## ファイル構成
 

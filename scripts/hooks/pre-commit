@@ -5,6 +5,7 @@
 #     1. API キーの形式（AIza…）、GEMINI_API_KEY に値を書いた行、環境変数 GEMINI_API_KEY の値そのもの
 #     2. webdata/photos・uploads・maps、サンプル以外の家の JSON、デモ用の6件以外の保存済みの結果
 #     3. 画像・PDF のうち、test_photos/・docs/images/・サンプルの図面以外
+#     4. サンプルの家（sample-1k・sample-house）が初期化した状態でない（家具・履歴が残っている、場所がデモ用の地点でない）
 #   どうしても通す必要があるときだけ git commit --no-verify（中身を確かめてから）
 
 # 保存済みの結果のうち、リポジトリに含めてよいもの（.gitignore の許可と同じ6件）
@@ -71,6 +72,57 @@ for f in $files; do
   fi
   if [ -n "$GEMINI_API_KEY" ] && printf '%s' "$blob" | grep -a -q -F -e "$GEMINI_API_KEY"; then
     err "環境変数 GEMINI_API_KEY の値と同じ文字列があります: $f"
+  fi
+done
+
+# ---- 4. サンプルの家が初期化した状態か（家具 0・履歴 0、場所はデモ用の地点のまま）----
+PY=""
+for p in python3 python; do
+  if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1; then
+    PY="$p"; break
+  fi
+done
+for f in $files; do
+  case "$f" in
+    webdata/houses/sample-1k.json|webdata/houses/sample-house.json) ;;
+    *) continue ;;
+  esac
+  if [ -z "$PY" ]; then
+    err "Python が見つからないため、サンプルの家が初期化されているか確かめられません: $f"
+    continue
+  fi
+  msg=$(git show ":$f" | "$PY" -c '
+import json, sys
+DEMO = {"sample-1k": (35.7067, 139.8683), "sample-house": (35.7434, 139.8472)}
+out = lambda s: sys.stdout.buffer.write(s.encode("utf-8"))  # Windows でも文字化けしないように
+try:
+    h = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+except Exception as e:
+    out("JSON として読めません（%s）" % e); sys.exit(4)
+bad, code = [], 0
+if h.get("objects"):
+    bad.append("家具・備蓄品 %d 件" % len(h["objects"])); code |= 1
+if h.get("history"):
+    bad.append("判定の履歴 %d 件" % len(h["history"])); code |= 1
+loc = h.get("location")
+if loc and (loc.get("demo") is not True or (loc.get("lat"), loc.get("lon")) != DEMO.get(h.get("id"))):
+    bad.append("家の場所がデモ用の地点ではない"); code |= 2
+out("、".join(bad))
+sys.exit(code)
+')
+  rc=$?
+  hid=$(basename "$f" .json)
+  if [ $rc -eq 4 ]; then
+    err "サンプルの家の JSON を読めません（$msg）: $f"
+  elif [ $rc -ne 0 ]; then
+    err "サンプルの家が初期化されていません（$msg）: $f"
+    if [ $((rc & 1)) -ne 0 ]; then
+      echo "pre-commit:   初期化してからコミットしてください（アプリの起動中に POST /api/houses/$hid/reset。" >&2
+      echo "pre-commit:   例：curl -X POST http://127.0.0.1:8765/api/houses/$hid/reset）" >&2
+    fi
+    if [ $((rc & 2)) -ne 0 ]; then
+      echo "pre-commit:   家の場所はデモ用の地点に戻してください（git restore --source=HEAD $f で戻せます）。" >&2
+    fi
   fi
 done
 
