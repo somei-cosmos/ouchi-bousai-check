@@ -105,6 +105,19 @@ python take_screenshots.py --verify   # ?demo=1 で 1K と2階建てを最後ま
 
 ほかのオプションは `take_screenshots.py` の先頭に書いてあります。撮影の手順は [撮影と写真テストの手順.md](撮影と写真テストの手順.md) にあります。
 
+### 開発する人へ：コミット前の確認（pre-commit フック）
+自分の家の写真やデータ、API キーを誤ってコミットしないよう、確認用のフックを `scripts/hooks/pre-commit` に置いています。
+clone したあと、一度だけ次のコマンドで有効にしてください。
+
+```powershell
+git config core.hooksPath scripts/hooks
+```
+
+次のものがコミットに含まれていると、コミットを止めます。
+- API キーの形式（`AIza…`）の文字列、`GEMINI_API_KEY` に値を書いた行、環境変数 `GEMINI_API_KEY` の値と同じ文字列
+- `webdata/photos/`・`webdata/uploads/`・`webdata/maps/`、サンプル以外の家のデータ、デモ用の6件以外の保存済みの結果
+- 画像・PDF・動画のうち、`test_photos/`・`docs/images/`・サンプルの図面以外のもの
+
 ## ファイル構成
 
 | パス | 内容 |
@@ -121,6 +134,7 @@ python take_screenshots.py --verify   # ?demo=1 で 1K と2階建てを最後ま
 | `webdata/houses/` | 家のデータ。リポジトリにはサンプルの2軒だけ含めます |
 | `webdata/cache/` | 保存済みの結果。リポジトリにはデモモードで使うものだけ含めます |
 | `docs/images/` | README の画像 |
+| `scripts/hooks/pre-commit` | コミット前の確認（上の「開発する人へ」） |
 | `layout_test.json`、`test_floorplan.py` | コマンドラインで判定・読み取りを試すためのもの |
 
 ## プライバシーとデータの扱い

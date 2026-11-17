@@ -1,0 +1,2 @@
+# フックは sh で動かすので、Windows でも改行は LF のまま
+scripts/hooks/* text eol=lf

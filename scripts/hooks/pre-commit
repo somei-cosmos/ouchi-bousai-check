@@ -1,0 +1,81 @@
+#!/bin/sh
+# コミット前の確認：公開してはいけないものがコミットに含まれていたら止める
+#   有効化：git config core.hooksPath scripts/hooks
+#   確認するもの
+#     1. API キーの形式（AIza…）、GEMINI_API_KEY に値を書いた行、環境変数 GEMINI_API_KEY の値そのもの
+#     2. webdata/photos・uploads・maps、サンプル以外の家の JSON、デモ用の6件以外の保存済みの結果
+#     3. 画像・PDF のうち、test_photos/・docs/images/・サンプルの図面以外
+#   どうしても通す必要があるときだけ git commit --no-verify（中身を確かめてから）
+
+# 保存済みの結果のうち、リポジトリに含めてよいもの（.gitignore の許可と同じ6件）
+ALLOWED_CACHE="
+webdata/cache/advice_6eae06881af429f8.json
+webdata/cache/advice_6fb6d3e5f0cfd0d7.json
+webdata/cache/advice_dc0afd34f2b4baeb.json
+webdata/cache/advice_e36cbb2843fb7bdf.json
+webdata/cache/measure_0e7fa1024ddbf0bb.json
+webdata/cache/stock_906264c6fa701f22.json
+"
+ALLOWED_HOUSES="
+webdata/houses/sample-1k.json
+webdata/houses/sample-house.json
+"
+# サンプルの図面（自作）
+ALLOWED_IMAGES="
+sample_1k.png
+house_1f.png
+house_2f.png
+"
+
+fail=0
+err() { echo "pre-commit: $1" >&2; fail=1; }
+in_list() { printf '%s\n' "$2" | grep -qxF -- "$1"; }
+
+# 追加・変更されたファイル（削除は確認しない）
+files=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR) || exit 1
+[ -z "$files" ] && exit 0
+
+# ---- 2・3. パスの確認 ----
+echo "$files" | while IFS= read -r f; do
+  case "$f" in
+    webdata/photos/*|webdata/uploads/*|webdata/maps/*)
+      echo "pre-commit: 写真・アップロード・防災マップはコミットできません: $f" >&2; echo x ;;
+    webdata/houses/*)
+      in_list "$f" "$ALLOWED_HOUSES" || { echo "pre-commit: サンプル以外の家のデータはコミットできません: $f" >&2; echo x; } ;;
+    webdata/cache/*)
+      in_list "$f" "$ALLOWED_CACHE" || { echo "pre-commit: デモ用の6件以外の保存済みの結果はコミットできません: $f" >&2; echo x; } ;;
+    webdata/*)
+      echo "pre-commit: webdata/ の中の想定外のファイルです: $f" >&2; echo x ;;
+  esac
+  lower=$(printf '%s' "$f" | tr 'A-Z' 'a-z')
+  case "$lower" in
+    *.png|*.jpg|*.jpeg|*.gif|*.webp|*.heic|*.heif|*.bmp|*.tif|*.tiff|*.pdf|*.mp4|*.mov|*.webm)
+      case "$f" in
+        test_photos/*|docs/images/*) ;;
+        *) in_list "$f" "$ALLOWED_IMAGES" || { echo "pre-commit: 画像・PDF・動画は test_photos/・docs/images/・サンプルの図面だけです: $f" >&2; echo x; } ;;
+      esac ;;
+  esac
+done | grep -q x && fail=1
+
+# ---- 1. API キーらしき文字列（コミットされる内容そのものを調べる）----
+KEY_RE='AIza[0-9A-Za-z_-]{30,}'
+ASSIGN_RE='GEMINI_API_KEY[[:space:]]*[:=][[:space:]]*["'"'"']?[0-9A-Za-z_-]{20,}'
+for f in $files; do
+  [ -z "$f" ] && continue
+  blob=$(git show ":$f" 2>/dev/null) || continue
+  if printf '%s' "$blob" | grep -a -q -E -e "$KEY_RE"; then
+    err "API キーの形式（AIza…）の文字列があります: $f"
+  fi
+  if printf '%s' "$blob" | grep -a -q -E -e "$ASSIGN_RE"; then
+    err "GEMINI_API_KEY に値を書いた行があります: $f"
+  fi
+  if [ -n "$GEMINI_API_KEY" ] && printf '%s' "$blob" | grep -a -q -F -e "$GEMINI_API_KEY"; then
+    err "環境変数 GEMINI_API_KEY の値と同じ文字列があります: $f"
+  fi
+done
+
+if [ "$fail" -ne 0 ]; then
+  echo "pre-commit: コミットを止めました。該当のファイルを git restore --staged <ファイル> で外してください。" >&2
+  exit 1
+fi
+exit 0
