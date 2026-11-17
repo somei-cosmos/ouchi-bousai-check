@@ -1,3 +1,4 @@
-# スクリーンショット・動作確認（take_screenshots.py）に使うもの。アプリの実行だけなら不要
+# スクリーンショット・動作確認（take_screenshots.py）と動画の試作（make_draft_video.py）に使うもの。アプリの実行だけなら不要
 -r requirements.txt
 playwright>=1.65.1
+imageio-ffmpeg>=0.8.1

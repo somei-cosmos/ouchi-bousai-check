@@ -14,6 +14,9 @@ venv/
 # ---- 実行するたびに作られるもの ----
 # take_screenshots.py の出力（README の画像は docs/images/ に置く）
 screenshots/
+# make_draft_video.py の出力（応募動画の試作。途中のファイルは screenshots/draft/）
+draft_video.mp4
+draft_video_scenes.txt
 # python judge.py / advise.py / detect_rooms.py の出力
 judge_result.json
 judge_result.png
