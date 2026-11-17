@@ -158,7 +158,7 @@ def draw(image_path: Path, items: list[dict], out_path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("image", help="間取り図の画像ファイル")
-    parser.add_argument("--model", help="モデルを1つに固定する（省略時は 3.8 → 3.7 → 3.6-flash の順にフォールバック）")
+    parser.add_argument("--model", help="モデルを1つに固定する（省略時は 3.8 → 3.7 → 3.6 → 3.5-flash の順にフォールバック）")
     parser.add_argument("--refresh", action="store_true", help="キャッシュ済み JSON があっても Gemini を呼び直す")
     args = parser.parse_args()
 

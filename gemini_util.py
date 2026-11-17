@@ -2,7 +2,8 @@
 Gemini 呼び出しの共通処理（再試行・モデルのフォールバック・thinking 設定）
 
 - SDK 側で指数バックオフの再試行（429/500/503/504）
-- それでも失敗したら gemini-3.8-flash → 3.7-flash → 3.6-flash → 2.5-flash の順に切り替え
+- それでも失敗したら gemini-3.8-flash → 3.7-flash → 3.6-flash → 3.5-flash の順に切り替え
+  （2.5-flash は新しい利用者には 404 になるため外した）
 - thinking_level="low" が拒否されたら thinking_budget=1024、それも駄目なら thinking 設定なし
   （2.5 系は thinking_budget=1024 から）
 - 全部失敗したら AllModelsFailed を投げる
@@ -15,7 +16,7 @@ import time
 from google import genai
 from google.genai import errors, types
 
-FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-2.5-flash"]
+FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"]
 
 HTTP_OPTIONS = types.HttpOptions(
     timeout=300_000,  # ミリ秒
