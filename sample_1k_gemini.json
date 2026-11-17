@@ -1,0 +1,244 @@
+{
+  "note": "sample_1k.png を ?live=1 で Gemini に読ませた結果（2026-11-16、手を加えていない）",
+  "model": "gemini-3.7-flash",
+  "items": [
+    {
+      "label": "玄関",
+      "type": "room",
+      "box_2d": [
+        166,
+        260,
+        255,
+        456
+      ]
+    },
+    {
+      "label": "K",
+      "type": "room",
+      "box_2d": [
+        166,
+        159,
+        574,
+        843
+      ]
+    },
+    {
+      "label": "WC",
+      "type": "room",
+      "box_2d": [
+        257,
+        506,
+        337,
+        845
+      ]
+    },
+    {
+      "label": "UB",
+      "type": "room",
+      "box_2d": [
+        342,
+        506,
+        486,
+        847
+      ]
+    },
+    {
+      "label": "CL",
+      "type": "room",
+      "box_2d": [
+        492,
+        595,
+        567,
+        843
+      ]
+    },
+    {
+      "label": "洋室 6.2帖",
+      "type": "room",
+      "box_2d": [
+        576,
+        158,
+        861,
+        843
+      ]
+    },
+    {
+      "label": "バルコニー",
+      "type": "room",
+      "box_2d": [
+        866,
+        131,
+        946,
+        873
+      ]
+    },
+    {
+      "label": "玄関ドア",
+      "type": "door",
+      "box_2d": [
+        86,
+        264,
+        169,
+        448
+      ]
+    },
+    {
+      "label": "ドア(WC)",
+      "type": "door",
+      "box_2d": [
+        267,
+        365,
+        327,
+        517
+      ]
+    },
+    {
+      "label": "ドア(UB)",
+      "type": "door",
+      "box_2d": [
+        363,
+        479,
+        429,
+        544
+      ]
+    },
+    {
+      "label": "ドア(洋室)",
+      "type": "door",
+      "box_2d": [
+        569,
+        301,
+        644,
+        474
+      ]
+    },
+    {
+      "label": "折れ戸(CL)",
+      "type": "door",
+      "box_2d": [
+        566,
+        597,
+        589,
+        845
+      ]
+    },
+    {
+      "label": "窓(洋室)",
+      "type": "window",
+      "box_2d": [
+        859,
+        219,
+        870,
+        783
+      ]
+    },
+    {
+      "label": "SB",
+      "type": "fixture",
+      "box_2d": [
+        166,
+        727,
+        202,
+        845
+      ]
+    },
+    {
+      "label": "便器",
+      "type": "fixture",
+      "box_2d": [
+        278,
+        727,
+        316,
+        847
+      ]
+    },
+    {
+      "label": "浴槽",
+      "type": "fixture",
+      "box_2d": [
+        344,
+        680,
+        483,
+        847
+      ]
+    },
+    {
+      "label": "洗濯機置場",
+      "type": "fixture",
+      "box_2d": [
+        260,
+        161,
+        316,
+        286
+      ]
+    },
+    {
+      "label": "冷蔵庫置場",
+      "type": "fixture",
+      "box_2d": [
+        321,
+        151,
+        380,
+        290
+      ]
+    },
+    {
+      "label": "シンク",
+      "type": "fixture",
+      "box_2d": [
+        399,
+        169,
+        450,
+        273
+      ]
+    },
+    {
+      "label": "コンロ",
+      "type": "fixture",
+      "box_2d": [
+        455,
+        194,
+        506,
+        248
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "玄関",
+      "to": "K",
+      "via": "opening",
+      "door_label": null
+    },
+    {
+      "from": "K",
+      "to": "WC",
+      "via": "door",
+      "door_label": "ドア(WC)"
+    },
+    {
+      "from": "K",
+      "to": "UB",
+      "via": "door",
+      "door_label": "ドア(UB)"
+    },
+    {
+      "from": "K",
+      "to": "洋室 6.2帖",
+      "via": "door",
+      "door_label": "ドア(洋室)"
+    },
+    {
+      "from": "洋室 6.2帖",
+      "to": "CL",
+      "via": "door",
+      "door_label": "折れ戸(CL)"
+    },
+    {
+      "from": "洋室 6.2帖",
+      "to": "バルコニー",
+      "via": "window",
+      "door_label": "窓(洋室)"
+    }
+  ]
+}

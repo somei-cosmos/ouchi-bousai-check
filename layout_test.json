@@ -1,0 +1,56 @@
+{
+  "_説明": "方角は画像の上を北とみなす。wall=背にしている壁、from_m=その壁の始点（北・南の壁は西端、東・西の壁は北端）から家具の端までの距離、width=壁に沿った幅、depth=奥行き。at=部屋の枠内の相対位置 [東西 0〜1, 南北 0〜1]",
+  "image": "sample_1k.png",
+  "rooms_json": "sample_1k_rooms.json",
+  "connections_json": "sample_1k_connections.json",
+  "rental": true,
+  "scale_ref": {
+    "room": "洋室",
+    "area_m2": 10.0
+  },
+  "open_connections": [
+    [
+      "玄関",
+      "K"
+    ]
+  ],
+  "exit_door": "玄関ドア",
+  "exit_room": "玄関",
+  "balcony_room": "バルコニー",
+  "bed": {
+    "name": "ベッド",
+    "room": "洋室",
+    "wall": "west",
+    "from_m": 1.0,
+    "width": 2.0,
+    "depth": 1.0,
+    "head": "north"
+  },
+  "furniture": [
+    {
+      "name": "冷蔵庫",
+      "fixture": "冷蔵庫置場",
+      "facing": "east",
+      "height": 1.7
+    }
+  ],
+  "items": [
+    {
+      "name": "水・非常食",
+      "room": "玄関",
+      "at": [
+        0.85,
+        0.5
+      ]
+    },
+    {
+      "name": "懐中電灯",
+      "room": "洋室",
+      "at": [
+        0.9,
+        0.5
+      ]
+    }
+  ],
+  "_説明_つながり": "connections_json があれば部屋のつながりはそれを使う。ない場合は open_connections（ドアなしでつながる部屋）+ すべてのドア・窓で判定する"
+}

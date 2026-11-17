@@ -1,0 +1,8 @@
+# アプリの実行に必要なもの（Python 3.10 以上。動作確認は Python 3.12.4 と下の版）
+fastapi>=0.135.2
+uvicorn>=0.42.0
+python-multipart>=0.0.33
+pydantic>=2.12.5
+pillow>=12.2.0
+numpy>=2.4.2
+google-genai>=3.3.0

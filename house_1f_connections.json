@@ -1,0 +1,62 @@
+[
+  {
+    "from": "玄関",
+    "to": "廊下",
+    "via": "opening",
+    "door_label": null
+  },
+  {
+    "from": "廊下",
+    "to": "ホール",
+    "via": "opening",
+    "door_label": null
+  },
+  {
+    "from": "階段",
+    "to": "廊下",
+    "via": "opening",
+    "door_label": null
+  },
+  {
+    "from": "ホール",
+    "to": "洗面所",
+    "via": "door",
+    "door_label": "ドア(洗面所)"
+  },
+  {
+    "from": "洗面所",
+    "to": "浴室",
+    "via": "door",
+    "door_label": "ドア(浴室)"
+  },
+  {
+    "from": "ホール",
+    "to": "トイレ",
+    "via": "door",
+    "door_label": "ドア(トイレ)"
+  },
+  {
+    "from": "ホール",
+    "to": "和室6帖",
+    "via": "door",
+    "door_label": "ドア(和室)"
+  },
+  {
+    "from": "LDK15帖",
+    "to": "和室6帖",
+    "via": "door",
+    "door_label": "襖(和室)"
+  },
+  {
+    "from": "廊下",
+    "to": "LDK15帖",
+    "via": "door",
+    "door_label": "ドア(LDK)"
+  },
+  {
+    "from": "玄関",
+    "to": "収納",
+    "via": "door",
+    "door_label": "戸(収納)"
+  }
+]

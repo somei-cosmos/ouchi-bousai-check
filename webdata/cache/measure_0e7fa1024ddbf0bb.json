@@ -1,0 +1,1 @@
+{"is_target": "yes", "seen_furniture": "冷蔵庫", "measures": [{"type": "ベルト", "status": "ok", "note": "冷蔵庫の上部と壁面側を繋ぐ転倒防止ベルトが設置されています。", "where": "冷蔵庫の上部左右2箇所"}], "no_measure_visible": false, "confidence": 0.95, "reason": "イラスト状の画像において、冷蔵庫上部から壁（固定具）に向かって青いベルトが左右2箇所に取り付けられている様子が明確に描かれています。", "level": "strong", "source": "gemini", "model": "gemini-3.6-flash"}

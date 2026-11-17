@@ -1,0 +1,62 @@
+[
+  {
+    "from": "階段",
+    "to": "ホール",
+    "via": "opening",
+    "door_label": null
+  },
+  {
+    "from": "ホール",
+    "to": "洋室6帖(北西)",
+    "via": "door",
+    "door_label": "ドア(洋室北西)"
+  },
+  {
+    "from": "ホール",
+    "to": "洋室6帖(北東)",
+    "via": "door",
+    "door_label": "ドア(洋室北東)"
+  },
+  {
+    "from": "洋室6帖(北西)",
+    "to": "CL",
+    "via": "door",
+    "door_label": "折れ戸(CL)"
+  },
+  {
+    "from": "ホール",
+    "to": "トイレ",
+    "via": "door",
+    "door_label": "ドア(トイレ)"
+  },
+  {
+    "from": "ホール",
+    "to": "収納",
+    "via": "door",
+    "door_label": "戸(収納)"
+  },
+  {
+    "from": "ホール",
+    "to": "主寝室8帖",
+    "via": "door",
+    "door_label": "ドア(主寝室)"
+  },
+  {
+    "from": "主寝室8帖",
+    "to": "WIC",
+    "via": "door",
+    "door_label": "ドア(WIC)"
+  },
+  {
+    "from": "主寝室8帖",
+    "to": "納戸",
+    "via": "door",
+    "door_label": "戸(納戸)"
+  },
+  {
+    "from": "主寝室8帖",
+    "to": "バルコニー",
+    "via": "window",
+    "door_label": "掃き出し窓(主寝室)"
+  }
+]

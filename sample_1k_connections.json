@@ -1,0 +1,50 @@
+[
+  {
+    "from": "共用廊下",
+    "to": "玄関",
+    "via": "door",
+    "door_label": "玄関ドア"
+  },
+  {
+    "from": "共用廊下",
+    "to": "MB",
+    "via": "door",
+    "door_label": "扉(MB)"
+  },
+  {
+    "from": "玄関",
+    "to": "K",
+    "via": "opening",
+    "door_label": null
+  },
+  {
+    "from": "K",
+    "to": "WC",
+    "via": "door",
+    "door_label": "ドア(WC)"
+  },
+  {
+    "from": "K",
+    "to": "UB",
+    "via": "door",
+    "door_label": "折れ戸(UB)"
+  },
+  {
+    "from": "K",
+    "to": "洋室6.2帖",
+    "via": "door",
+    "door_label": "ドア(洋室)"
+  },
+  {
+    "from": "洋室6.2帖",
+    "to": "CL",
+    "via": "door",
+    "door_label": "折れ戸(CL)"
+  },
+  {
+    "from": "洋室6.2帖",
+    "to": "バルコニー",
+    "via": "window",
+    "door_label": "掃き出し窓"
+  }
+]

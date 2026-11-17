@@ -1,0 +1,45 @@
+# ---- 秘密情報（API キーは環境変数からだけ読む。ファイルに書かない）----
+.env
+.env.*
+*.key
+
+# ---- Python・実行ログ・一時ファイル ----
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.log
+*.tmp
+
+# ---- 実行するたびに作られるもの ----
+# take_screenshots.py の出力（README の画像は docs/images/ に置く）
+screenshots/
+# python judge.py / advise.py / detect_rooms.py の出力
+judge_result.json
+judge_result.png
+advice_rental.md
+*_rooms.png
+
+# ---- 利用者の家のデータ・写真（リポジトリに含めない）----
+# アップロードした間取り図（サンプルの図面は起動時に作り直す）
+webdata/uploads/
+# 家具・備蓄品・消火器などの写真
+webdata/photos/
+# 作った防災マップ（PDF）
+webdata/maps/
+# 家ごとのデータ（住所・家具の配置など）。サンプルの2軒だけ含める
+webdata/houses/*
+!webdata/houses/sample-1k.json
+!webdata/houses/sample-house.json
+
+# ---- 保存済みの結果：デモモード（?demo=1）で使うものだけ含める ----
+# 写真の判定・読み取りの結果は、利用者の写真に由来するものが混ざるため既定で除外する
+webdata/cache/*
+# 助言（サンプルの家の判定結果から作ったもの）
+!webdata/cache/advice_6eae06881af429f8.json
+!webdata/cache/advice_6fb6d3e5f0cfd0d7.json
+!webdata/cache/advice_dc0afd34f2b4baeb.json
+!webdata/cache/advice_e36cbb2843fb7bdf.json
+# 写真の判定・読み取り（test_photos/ の仮の画像から作ったもの）
+!webdata/cache/measure_0e7fa1024ddbf0bb.json
+!webdata/cache/stock_906264c6fa701f22.json

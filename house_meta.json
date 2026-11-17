@@ -1,0 +1,33 @@
+{
+  "name": "サンプルの一軒家（2階建て 4LDK）",
+  "floors": [
+    {
+      "id": "1F",
+      "image": "house_1f.png",
+      "rooms_json": "house_1f_rooms.json",
+      "connections_json": "house_1f_connections.json",
+      "scale_hint": {
+        "room": "LDK15帖",
+        "area_m2": 24.843
+      }
+    },
+    {
+      "id": "2F",
+      "image": "house_2f.png",
+      "rooms_json": "house_2f_rooms.json",
+      "connections_json": "house_2f_connections.json",
+      "scale_hint": {
+        "room": "主寝室8帖",
+        "area_m2": 13.25
+      }
+    }
+  ],
+  "stairs": [
+    {
+      "from_floor": "1F",
+      "from": "階段",
+      "to_floor": "2F",
+      "to": "階段"
+    }
+  ]
+}

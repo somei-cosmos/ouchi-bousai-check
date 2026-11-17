@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>おうち防災チェック</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M4 15 16 5l12 10v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="M17.5 12 13 19h4l-1.5 6 5-8h-4z" fill="currentColor"/>
+      </svg>
+      <div>
+        <h1>おうち防災チェック</h1>
+        <p class="tagline">間取りと家具の配置から、深夜の大地震を想定して危険を見つけます</p>
+      </div>
+    </div>
+    <ol class="stepper" id="stepper">
+      <li data-step="1"><span>1</span>間取りを読み込む</li>
+      <li data-step="2"><span>2</span>枠を確認</li>
+      <li data-step="3"><span>3</span>家具と備蓄品を置く</li>
+      <li data-step="4"><span>4</span>地震を想定して判定</li>
+      <li data-step="5"><span>5</span>改善のアドバイス</li>
+      <li data-step="6" class="insp-step"><span>✓</span>定期点検</li>
+      <li data-step="7" class="insp-step"><span>📍</span>家の場所</li>
+    </ol>
+  </header>
+
+  <main class="layout">
+    <section class="stage card" id="stage">
+      <div class="stage-empty" id="stageEmpty">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="10" y="8" width="44" height="48" rx="3" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M10 30h20v26M30 8v14M42 30h12" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+        <p>間取り図を読み込むと、ここに表示されます</p>
+      </div>
+      <svg id="plan" class="plan" hidden></svg>
+      <div class="floor-tabs" id="floorTabs" hidden></div>
+      <div class="geomap" id="geoMap" hidden></div>
+      <div class="compare" id="compareStage" hidden>
+        <div class="cmp-col"><div class="cmp-title" id="cmpTitleA"></div><svg class="cmp-svg" id="cmpA"></svg></div>
+        <div class="cmp-col"><div class="cmp-title after" id="cmpTitleB"></div><svg class="cmp-svg" id="cmpB"></svg></div>
+      </div>
+      <input type="file" id="floorFile" accept="image/png,image/jpeg,image/webp" hidden>
+      <div class="zoombar" id="zoombar" hidden>
+        <button id="zoomOut" title="縮小" aria-label="縮小">−</button>
+        <span id="zoomLevel">100%</span>
+        <button id="zoomIn" title="拡大" aria-label="拡大">＋</button>
+        <button id="zoomFit" class="fit" title="全体表示">全体表示</button>
+      </div>
+      <div class="busy" id="busy" hidden>
+        <div class="spinner"></div>
+        <p id="busyText">Gemini が間取りを読み取っています…</p>
+        <small>混み合っていると数分かかることがあります</small>
+      </div>
+    </section>
+
+    <aside class="panel card">
+      <!-- STEP 1 -->
+      <div class="step-body" data-body="1">
+        <h2>間取り図を読み込む</h2>
+        <p class="lead">不動産サイトなどの間取り図の画像を選ぶと、Gemini が部屋・設備・ドア・窓の位置を読み取ります。</p>
+        <label class="dropzone" id="dropzone">
+          <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-5 5m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <strong>画像をドロップ</strong>
+          <span>または クリックして選ぶ（PNG / JPEG）</span>
+        </label>
+        <div class="or"><span>または</span></div>
+        <button class="btn secondary wide" id="sampleBtn">サンプルの間取り（1K の賃貸）で試す</button>
+        <button class="btn secondary wide gap" id="sampleHouseBtn">サンプルの一軒家（2階建て 4LDK）で試す</button>
+        <div id="houseListWrap" hidden>
+          <div class="palette-title">保存した家</div>
+          <ul class="house-list" id="houseList"></ul>
+        </div>
+        <p class="error" id="step1Error" hidden></p>
+      </div>
+
+      <!-- STEP 2 -->
+      <div class="step-body" data-body="2" hidden>
+        <h2>読み取った枠を確認</h2>
+        <p class="lead">枠が実際の部屋とずれていたら、<b>ドラッグで移動</b>、<b>辺や角をつまんで大きさを変更</b>できます。</p>
+        <div class="chips" id="layerChips"></div>
+        <ul class="item-list" id="itemList"></ul>
+        <div class="editor" id="boxEditor" hidden>
+          <div class="editor-head">選択中の枠</div>
+          <label>名前 <input type="text" id="boxLabel"></label>
+          <label>種類
+            <select id="boxType">
+              <option value="room">部屋</option><option value="fixture">設備</option>
+              <option value="door">ドア</option><option value="window">窓</option>
+            </select>
+          </label>
+          <button class="btn ghost danger" id="boxDelete">この枠を削除</button>
+        </div>
+        <div id="stairsInfo" hidden>
+          <div class="palette-title">階段 <small>（階どうしのつながり。上下の階の「階段」の枠を自動でつなぎます）</small></div>
+          <ul class="conn-list" id="stairsList"></ul>
+        </div>
+        <div class="palette-title">部屋のつながり <small>（この階で人が行き来できる所）</small></div>
+        <ul class="conn-list" id="connList"></ul>
+        <div class="conn-add">
+          <div class="conn-row">
+            <select id="connFrom" aria-label="部屋"></select>
+            <span class="conn-arrow">⇄</span>
+            <select id="connTo" aria-label="部屋"></select>
+          </div>
+          <div class="conn-row">
+            <select id="connVia" aria-label="つながり方">
+              <option value="door">ドアで</option><option value="opening">ひと続き（壁なし）</option><option value="window">窓で</option>
+            </select>
+            <select id="connDoor" aria-label="ドア・窓"></select>
+            <button class="btn secondary small" id="connAdd">追加</button>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn ghost" id="resetBtn">元の検出に戻す</button>
+          <button class="btn primary" id="confirmBtn">この枠で確定して次へ</button>
+        </div>
+      </div>
+
+      <!-- STEP 3 -->
+      <div class="step-body" data-body="3" hidden>
+        <h2>家具と備蓄品を置く</h2>
+        <p class="lead">下のアイコンを間取りの上へドラッグします。<b>赤い辺が家具の正面</b>（倒れる方向）です。</p>
+        <div class="scale" id="scaleBox">
+          <div class="scale-row">
+            <label>縮尺の基準
+              <select id="scaleRoom"></select>
+            </label>
+            <label>面積
+              <span class="unit-input"><input type="number" id="scaleArea" step="0.01" min="1"> m²</span>
+            </label>
+          </div>
+          <div class="scale-out" id="scaleOut"></div>
+        </div>
+        <div class="palette-title">家具</div>
+        <div class="palette" id="paletteFurniture"></div>
+        <div class="palette-title">備蓄品・明かり</div>
+        <div class="palette" id="paletteItems"></div>
+        <div class="palette-title">設備・防災用品 <small>（火災への備え・持ち出し）</small></div>
+        <div class="palette" id="paletteEquip"></div>
+        <div class="editor" id="objEditor" hidden>
+          <div class="editor-head"><span id="objTitle"></span></div>
+          <div class="dims" id="objDims">
+            <label>幅 <span class="unit-input"><input type="number" id="objW" step="0.05" min="0.1"> m</span></label>
+            <label>奥行き <span class="unit-input"><input type="number" id="objD" step="0.05" min="0.1"> m</span></label>
+            <label id="objHWrap">高さ <span class="unit-input"><input type="number" id="objH" step="0.05" min="0.1"> m</span></label>
+          </div>
+          <label id="bedWhoWrap" hidden>誰の寝る位置
+            <select id="bedWho"></select>
+          </label>
+          <div class="rotate" id="objRotate">
+            <span id="objFacing"></span>
+            <button class="btn ghost small" id="rotL" title="左に90°回す">⟲ 左へ</button>
+            <button class="btn ghost small" id="rotR" title="右に90°回す">右へ ⟳</button>
+          </div>
+          <div class="measure" id="measureBox" hidden>
+            <div class="editor-head">転倒防止策 <small>写真から確認します</small></div>
+            <div class="photos" id="photoList"></div>
+            <input type="file" id="photoInput" accept="image/png,image/jpeg,image/webp" multiple hidden>
+            <button class="btn secondary small" id="analyzeBtn">写真から判定（Gemini）</button>
+            <div class="mresult" id="measureResult"></div>
+            <label class="m-level">地震の判定での扱い
+              <select id="measureLevel">
+                <option value="auto">写真の判定に従う</option>
+                <option value="strong">固定済み（倒れにくい）… 判定では倒れない想定</option>
+                <option value="weak">一部対策済み … 倒れる範囲を半分として計算</option>
+                <option value="none">対策なし</option>
+              </select>
+            </label>
+            <small class="m-note" id="measureNote"></small>
+          </div>
+          <p class="m-note equip-note" id="equipNote" hidden></p>
+          <div class="measure" id="labelBox" hidden>
+            <div class="editor-head">ラベル <small>写真から製造年・使用期限を読み取ります</small></div>
+            <div class="photos" id="labelPhotos"></div>
+            <input type="file" id="labelInput" accept="image/png,image/jpeg,image/webp" multiple hidden>
+            <button class="btn secondary small" id="labelReadBtn">写真から読み取る（Gemini）</button>
+            <div class="mresult" id="labelResult"></div>
+            <div class="label-fields">
+              <label class="m-level">製造年
+                <span class="unit-input"><input type="number" id="labelYear" min="1980" max="2100" placeholder="不明"> 年</span>
+              </label>
+              <label class="m-level" id="labelExpWrap">使用期限
+                <input id="labelExpiry" placeholder="2030-06 / 2030 / 不明" title="YYYY-MM・YYYY・不明">
+              </label>
+            </div>
+            <div class="label-status" id="labelStatus"></div>
+          </div>
+          <div class="stock" id="stockBox" hidden>
+            <div class="editor-head">中身（備蓄品） <small>写真から品名・数量・期限を読み取ります</small></div>
+            <div class="photos" id="stockPhotos"></div>
+            <input type="file" id="stockInput" accept="image/png,image/jpeg,image/webp" multiple hidden>
+            <div class="stock-btns">
+              <button class="btn secondary small" id="stockReadBtn">写真から読み取る（Gemini）</button>
+              <button class="btn ghost small" id="stockAddBtn">＋ 手で追加</button>
+            </div>
+            <div class="m-src" id="stockMeta"></div>
+            <div class="stock-items" id="stockItems"></div>
+            <small class="m-src" id="stockSpotTotal"></small>
+          </div>
+          <button class="btn ghost danger" id="objDelete">削除</button>
+        </div>
+        <div class="stock-summary" id="stockSummary">
+          <div class="palette-title">備蓄のまとめ</div>
+          <div class="hh" id="hhInputs"></div>
+          <div id="stockTarget"></div>
+          <div id="stockDays"></div>
+          <p class="sc-note">目安：水は1人1日3L、食料は1人1日3食（ごはん・パン・麺などの主食とミルクの食数で計算）。最低3日分・推奨7日分。ペットの分は含めていません。</p>
+          <div id="familyNeedsWrap" hidden>
+            <div class="palette-title">家族構成に合わせた備蓄</div>
+            <ul class="needs" id="familyNeeds"></ul>
+          </div>
+          <div class="palette-title">期限が近いもの・切れたもの <small>（1か月以内）</small></div>
+          <ul class="exp-list" id="stockExpiry"></ul>
+          <div class="palette-title">提案</div>
+          <ul class="tips" id="stockTips"></ul>
+        </div>
+        <div class="actions">
+          <button class="btn ghost" id="backTo2">枠の確認に戻る</button>
+          <button class="btn primary quake" id="judgeBtn">深夜2時に震度6強</button>
+        </div>
+      </div>
+
+      <!-- STEP 4 -->
+      <div class="step-body" data-body="4" hidden>
+        <h2>深夜2時、震度6強</h2>
+        <p class="lead">家具は<b>正面へ、高さの分だけ倒れる</b>と仮定し、ベッドから避難できるかを計算しました。</p>
+        <div class="summary" id="judgeSummary"></div>
+        <div id="judgeCards"></div>
+        <p class="disclaimer">判定は簡易的な想定です。対策をしても、揺れの大きさや取り付けの状態によっては倒れることがあります。</p>
+        <div class="replay-row">
+          <button class="btn ghost small" id="replayBtn">↻ もう一度再生</button>
+          <button class="btn secondary small" id="compareBtn" hidden>対策の前と後を比べる</button>
+        </div>
+        <button class="btn ghost wide print" id="mapBtn">🖨 防災マップを印刷（A4・PDF）</button>
+        <div class="actions">
+          <button class="btn ghost" id="backTo3">配置を直す</button>
+          <button class="btn primary" id="toAdvice">AI に対策を聞く</button>
+        </div>
+      </div>
+
+      <!-- ビフォー・アフター -->
+      <div class="step-body" data-body="compare" hidden>
+        <h2>対策の前と後を比べる</h2>
+        <div class="summary" id="cmpSummary"></div>
+        <div class="cmp-sel">
+          <label>対策前 <select id="cmpSelA"></select></label>
+          <label>対策後 <select id="cmpSelB"></select></label>
+        </div>
+        <table class="cmp-table"><thead><tr><th></th><th>対策前</th><th></th><th>対策後</th></tr></thead><tbody id="cmpTable"></tbody></table>
+        <div class="palette-title">対策済みの家具</div>
+        <ul class="cmp-measures" id="cmpMeasures"></ul>
+        <p class="disclaimer">判定は簡易的な想定です。対策をしても、揺れの大きさや取り付けの状態によっては倒れることがあります。</p>
+        <div class="actions">
+          <button class="btn ghost" id="cmpClose">判定に戻る</button>
+          <button class="btn primary quake" id="cmpReplay">並べて再生</button>
+        </div>
+      </div>
+
+      <!-- 家の場所とハザード情報 -->
+      <div class="step-body" data-body="7" hidden>
+        <h2>家の場所とハザード情報</h2>
+        <p class="lead">地図をクリックして<b>家の場所にピン</b>を置くと、その場所の地震・浸水・土砂災害の想定を調べます。</p>
+        <div class="notice privacy">外部に送るのは、<b>約250m四方のメッシュコード</b>（J-SHIS）と<b>地図のタイル番号</b>（重ねるハザードマップ）だけです。
+          住所の全文はこのパソコンにだけ保存します。住所で探すときは<b>町名・丁目まで</b>しか送りません。</div>
+        <p class="error" id="mapMissing" hidden>地図を読み込めませんでした（インターネットに接続してください）。</p>
+        <label class="m-level">住所（町名・丁目まで使って地図を動かします）
+          <span class="conn-row"><input id="addrInput" placeholder="例：東京都江戸川区中央1丁目"><button class="btn secondary small" id="addrBtn">地図を移動</button></span>
+        </label>
+        <small class="m-src" id="geoSent"></small>
+        <p class="pin-info" id="pinInfo"></p>
+        <label class="chk"><input type="checkbox" id="floodLayer"> 洪水の浸水想定を地図に重ねる</label>
+        <label class="m-level" id="roomFloorWrap" hidden>部屋の階（マンション・アパートなど。浸水の提案に使います）
+          <span class="unit-input"><input type="number" id="roomFloor" min="1" max="60" placeholder="例 2"> 階</span>
+        </label>
+        <button class="btn primary wide" id="locSave">この場所で保存して調べる</button>
+        <small class="m-src" id="locDemo" hidden>サンプルの家は、公共施設の付近の一般的な地点をデモ用に設定しています。</small>
+        <div class="palette-title">この場所の想定</div>
+        <div id="hzResult"></div>
+        <button class="btn ghost small" id="hzRefresh" hidden>↻ 取り直す</button>
+      </div>
+
+      <!-- 定期点検 -->
+      <div class="step-body" data-body="6" hidden>
+        <h2>定期点検</h2>
+        <p class="lead">点検日に、転倒防止策と備蓄品の写真を撮り直します。<b>前回の写真と比べて</b>、外れた固定具や減った備蓄を見つけます。</p>
+        <div class="next-insp" id="nextInsp"></div>
+        <div class="palette-title">点検日（毎年）</div>
+        <ul class="insp-dates" id="inspDates"></ul>
+        <div class="conn-row">
+          <input id="inspMd" placeholder="月-日（例 6-1）" aria-label="点検日">
+          <input id="inspName" placeholder="名前（任意）" aria-label="名前">
+          <button class="btn secondary small" id="inspAdd">追加</button>
+        </div>
+        <button class="btn ghost wide print" id="icsBtn">📅 点検日をカレンダーに登録（.ics）</button>
+        <div class="palette-title">写真を撮り直して比べる</div>
+        <input type="file" id="inspInput" accept="image/png,image/jpeg,image/webp" multiple hidden>
+        <div id="inspList"></div>
+        <small class="m-src" id="inspNoPrev"></small>
+        <div class="palette-title">期限が近いもの <small>（備蓄品・消火器・火災警報器）</small></div>
+        <ul class="exp-list" id="inspExpiry"></ul>
+      </div>
+
+      <!-- 判定前・判定が古いとき（4・5 を開いたとき） -->
+      <div class="step-body" data-body="stale" hidden>
+        <h2>判定</h2>
+        <div class="notice stale"><b id="staleText"></b></div>
+        <div class="actions">
+          <button class="btn ghost" id="staleBack">配置に戻る</button>
+          <button class="btn primary quake" id="staleJudge">もう一度判定する</button>
+        </div>
+      </div>
+
+      <!-- STEP 5 -->
+      <div class="step-body" data-body="5" hidden>
+        <h2>改善のアドバイス</h2>
+        <div class="seg" id="housingSeg">
+          <button data-rental="1" class="on">賃貸</button><button data-rental="0">持ち家</button>
+        </div>
+        <p class="seg-note" id="housingNote"></p>
+        <div class="notice" id="adviceNotice" hidden></div>
+        <div class="advice-loading" id="adviceLoading" hidden>
+          <div class="spinner small"></div><span>AI が対策を考えています…</span>
+        </div>
+        <div class="advice" id="adviceBody"></div>
+        <p class="advice-meta" id="adviceMeta"></p>
+        <button class="btn ghost wide print" id="mapBtn2">🖨 防災マップを印刷（A4・PDF）</button>
+        <div class="actions">
+          <button class="btn ghost" id="backTo4">判定に戻る</button>
+          <button class="btn secondary" id="backTo3b">配置を直して再判定</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+  <div class="toast" id="toast" hidden></div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
