@@ -62,16 +62,20 @@ def log(msg: str) -> None:
     print(f"[gemini] {msg}", file=sys.stderr, flush=True)
 
 
-def generate(contents, models=None, **config_kwargs):
-    """フォールバック付きで generate_content を呼び、(response, 使ったモデル名) を返す。"""
+def generate(contents, models=None, thinking="low", **config_kwargs):
+    """フォールバック付きで generate_content を呼び、(response, 使ったモデル名) を返す。
+
+    thinking="minimal" にすると、まず thinking_level=minimal で試す（拒否されたら low 以降へ）
+    """
     client = make_client()
     models = models or FALLBACK_MODELS
     last_error = None
+    first = [] if thinking == "low" else [(f"thinking_level={thinking}", types.ThinkingConfig(thinking_level=thinking))]
 
     for model in models:
-        variants = THINKING_VARIANTS_25 if model.startswith("gemini-2.5") else THINKING_VARIANTS
-        for label, thinking in variants:
-            config = types.GenerateContentConfig(thinking_config=thinking, **config_kwargs)
+        variants = THINKING_VARIANTS_25 if model.startswith("gemini-2.5") else first + THINKING_VARIANTS
+        for label, tc in variants:
+            config = types.GenerateContentConfig(thinking_config=tc, **config_kwargs)
             start = time.time()
             try:
                 log(f"{model}（{label}）で呼び出し中…")
@@ -82,7 +86,7 @@ def generate(contents, models=None, **config_kwargs):
                 return response, model
             except errors.ClientError as e:
                 last_error = e
-                if e.code == 400 and thinking is not None:
+                if e.code == 400 and tc is not None:
                     log(f"{model}: {label} が拒否されました（{e.message}）→ 設定を変えて再試行")
                     continue  # 次の thinking 設定で同じモデルを試す
                 if e.code in (404, 429):

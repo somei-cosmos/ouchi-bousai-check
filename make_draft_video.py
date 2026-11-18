@@ -9,8 +9,9 @@
   --fridge-before 冷蔵庫の対策前の写真（省略可。渡すと、場面5で「対策前の判定 → 写真を差し替え → 対策後の判定」を見せる）
   --stock         備蓄品の写真（場面3で読み取る。玄関の非常食の置き場所）
   --water / --bag 玄関の水・寝室の袋の写真（画面には映さないが、日数と判定・助言に効く）
-  --prepare       録画の前に、通常モード（Gemini を使う）で同じ操作を一度通し、保存済みの結果がない写真と助言だけ
-                  Gemini に作らせて保存する（無料枠を使う。保存済みがあるものは呼ばない）
+  --prepare       録画の前に、保存済みの結果がない写真と助言だけ、1件ずつ Gemini に作らせて保存する（無料枠を使う）。
+                  成功したものはすぐ保存する。途中で失敗したら録画せずに止まり、済んだもの・残りを一覧で表示する。
+                  同じ引数でもう一度実行すると、保存済みを飛ばして残りだけ送る
 
 ・サーバー（python app.py）を起動しておく。録画は ?demo=1 なので Gemini は呼ばない（保存済みの結果を使う）
 ・画面に映る写真（冷蔵庫・備蓄品）は、本物の写真で Gemini を通した保存済みの結果が必要（なければ止まる。--prepare で作れる）
@@ -517,27 +518,107 @@ def record(ph):
     return marks, rects
 
 
-def prepare(ph):
-    """通常モード（?demo なし）で同じ操作を録画せずに通し、保存済みのない写真の判定・読み取りと助言を Gemini に作らせる"""
+def prepare_items(ph):
+    """--prepare で作るもの：(表示名, 種類, 写真, 家具・置き場所の名前)。写真ごとに1件"""
+    items = [("冷蔵庫（対策後）", "measure", ph["fridge_after"], FRIDGE_NAME),
+             ("備蓄品（画面で読み取る）", "stock", ph["stock"], "非常食"),
+             ("玄関の水", "stock", ph["water"], "水"),
+             ("寝室の袋", "stock", ph["bag"], "懐中電灯")]
+    if ph["fridge_before"]:
+        items.insert(0, ("冷蔵庫（対策前）", "measure", ph["fridge_before"], FRIDGE_NAME))
+    seen, out = set(), []
+    for it in items:  # 同じ写真を同じ種類で2回送らない（保存の鍵が同じ）
+        if (it[1], photo_id(it[2])) not in seen:
+            seen.add((it[1], photo_id(it[2])))
+            out.append(it)
+    return out
+
+
+def prepare_photo(kind, path, name):
+    """写真1枚を Gemini で判定・読み取りする（成功するとサーバーがすぐ保存する）。(成功か, 説明)"""
+    import requests
+
+    hid = "sample-1k"
+    with open(path, "rb") as f:
+        r = requests.post(f"{ts.BASE_URL}/api/houses/{hid}/photos", files={"file": (Path(path).name, f)}, timeout=60)
+    r.raise_for_status()
+    body = {"house_id": hid, "photo_ids": [r.json()["id"]], ("name" if kind == "measure" else "spot"): name}
+    try:
+        r = requests.post(f"{ts.BASE_URL}/api/{kind}", json=body, timeout=1500)
+    except requests.RequestException as e:
+        return False, f"通信の失敗（{type(e).__name__}）"
+    if not r.ok:
+        return False, f"{r.status_code} {r.json().get('detail', '')}"
+    d = r.json()
+    return d.get("source") == "gemini", ("保存済み" if d.get("cached") else "今回作成") + f"（Gemini {d.get('model')}）"
+
+
+def capture_advice_body(ph):
+    """録画と同じ操作を ?demo=1 で録画せずに通し（Gemini は呼ばない）、助言の依頼の中身を取り出す。
+    録画のときと同じ中身なので、これで作った助言は録画で保存済みとして使われる"""
     from playwright.sync_api import sync_playwright
 
-    ts.wait_server()
     ts.reset_sample()
+    bodies = []
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
         finals = direct_positions(browser)
         ctx = new_context(browser)
         page = ctx.new_page()
-        page.goto(f"{ts.BASE_URL}/")
+        page.on("request", lambda req: bodies.append(req.post_data) if req.url.endswith("/api/advise") else None)
+        page.goto(f"{ts.BASE_URL}/?demo=1")
         marks = {}
         run_flow(page, ph, finals, page.wait_for_timeout,
                  lambda js: page.evaluate(f"document.querySelector('.panel').scrollTop = {js}"), marks=marks)
         ctx.close()
         browser.close()
     ts.reset_sample()
-    print("  冷蔵庫（対策後）：" + marks["measure_src"])
-    print("  備蓄品：" + marks["stock_src"].replace("\n", " "))
-    print("  助言：" + marks["advice_src"].replace("\n", " "))
+    if not bodies:
+        raise SystemExit("助言の依頼が見つかりませんでした")
+    return json.loads(bodies[-1]), marks
+
+
+def prepare(ph):
+    """保存済みのない写真の判定・読み取りと助言を、1件ずつ Gemini で作る。成功したものはすぐ保存されるので、
+    途中で失敗しても、もう一度 --prepare を付けて実行すれば、保存済みを飛ばして残りだけ送る。
+    最後に、済んだもの・残っているものを一覧で表示する。全部済んだら True"""
+    import requests
+
+    ts.wait_server()
+    rows, done = [], True
+    for label, kind, path, name in prepare_items(ph):
+        r = saved_result(kind, path)
+        if r:
+            ok, msg = True, f"保存済み（Gemini {r.get('model')}）"
+        else:
+            print(f"  {label}：Gemini に送っています…", flush=True)
+            ok, msg = prepare_photo(kind, path, name)
+        rows.append(("済み" if ok else "残り", label, Path(path).name, msg))
+        done &= ok
+    if done:  # 助言は写真の結果（備蓄の日数・冷蔵庫の対策）で中身が変わるので、写真が全部済んでから
+        print("  助言：録画と同じ操作で依頼の中身を作っています（Gemini は呼びません）…", flush=True)
+        body, _ = capture_advice_body(ph)
+        body.update(demo=False, live=False)  # 保存済み（中身が完全に同じもの）があれば Gemini を呼ばない
+        print("  助言：Gemini に送っています…", flush=True)
+        try:
+            d = requests.post(f"{ts.BASE_URL}/api/advise", json=body, timeout=1500).json()
+            ok = d.get("source") == "gemini"
+            if not ok:
+                msg = "Gemini が混み合っていて作れませんでした（定型文）"
+            else:
+                msg = ("保存済み" if d.get("cached") else "今回作成") + f"（Gemini {d.get('model')}）"
+        except requests.RequestException as e:
+            ok, msg = False, f"通信の失敗（{type(e).__name__}）"
+        rows.append(("済み" if ok else "残り", "助言（賃貸）", "", msg))
+        done &= ok
+    else:
+        rows.append(("残り", "助言（賃貸）", "", "写真が全部済んでから作ります"))
+    print("\n--prepare の結果：")
+    for st, label, name, msg in rows:
+        print(f"  [{st}] {label}" + (f"：{name}" if name else "") + f" → {msg}")
+    if not done:
+        print("  → 残りがあります。時間をおいて、同じ引数で --prepare を付けてもう一度実行してください（済んだものは送りません）")
+    return done
 
 
 # ---------- 編集の道具 ----------
@@ -939,8 +1020,9 @@ def main():
     print("写真：")
     if args.prepare:
         check_photos(ph, need_saved=False)
-        print("通常モードで一度通します（保存済みのない写真・助言だけ Gemini を呼びます）…")
-        prepare(ph)
+        print("保存済みのない写真・助言だけ、1件ずつ Gemini に送ります…")
+        if not prepare(ph):
+            raise SystemExit(1)  # 残りがあるうちは録画しない
     check_photos(ph)
     marks, rects = record(ph)
     warn_results(marks)

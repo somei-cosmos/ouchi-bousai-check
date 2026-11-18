@@ -22,7 +22,7 @@ PROMPT = """\
 # 住まいの条件
 {housing}
 
-# 判定結果（座標の単位は m。画像の左上が原点で、右が東、下が南）
+# 判定結果（距離の単位は m。「未登録」はその設備を図面に置いていないこと）
 ```json
 {result}
 ```
@@ -68,7 +68,7 @@ PROMPT = """\
    ③ 浸水・土砂災害など、地震以外のハザードへの備え
    当てはまる危険がない段は飛ばす（「問題ありません」の項目を立てない）。
    それぞれの改善策は、次の3つの観点で考える:
-   - 動かす: 配置を変えて危険そのものをなくす（どこへ動かすかを、判定結果の位置関係に基づいて具体的に）
+   - 動かす: 配置を変えて危険そのものをなくす（どこへ動かすかを、判定結果の部屋・倒れる向き・部屋のつながりに基づいて具体的に）
    - 固定する: 動かせない場合の転倒防止策（{fix_hint}）
    - 代わりの手を打つ: 固定もできない・不十分な場合の対策（枕元に置く物、備蓄の分散など）
    当てはまる観点だけを箇条書きにする。当てはまらない観点は、見出しも「—」も書かずに省く。
@@ -173,17 +173,45 @@ def basic_advice(result: dict, rental: bool) -> str:
     return "\n".join(lines)
 
 
+# 助言に使わない項目（描画・計算用の座標や設定、プロンプトに同じ説明があるもの）
+DROP_KEYS = {"グリッド_m", "通行に必要な障害物からの距離_m", "縮尺", "倒れる範囲", "賃貸",
+             "範囲_m", "設置範囲_m", "倒れる範囲_m", "位置_m", "火元からの距離の評価"}
+# 空でも「置いていない」ことが助言に要る項目
+KEEP_EMPTY = {"分電盤", "ガスの元栓", "水道の元栓", "非常持ち出し袋", "靴・スリッパ", "警報器", "未設置の場所"}
+
+
+def slim(obj, key=None):
+    """Gemini に送る判定結果を短くする（保存済みの助言の鍵は、削る前の結果から作るので変わらない）"""
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            if k in DROP_KEYS or (k == "注意" and key in ("家の場所のハザード", "住宅用火災警報器")):
+                continue  # 注意書きはプロンプトで同じことを指示している
+            v = slim(v, k)
+            if v in (None, [], {}, "") or (k.endswith("面積_m2") and not v):
+                if k in KEEP_EMPTY:
+                    out[k] = "未登録" if k != "未設置の場所" else []
+                continue
+            out[k] = v
+        return out
+    if isinstance(obj, list):
+        return [slim(v, key) for v in obj]
+    return obj
+
+
+def build_prompt(result: dict, rental: bool) -> str:
+    housing, fix_hint = RENTAL if rental else OWNED
+    return PROMPT.format(housing=housing, fix_hint=fix_hint,
+                         result=json.dumps(slim(result), ensure_ascii=False, separators=(",", ":")))
+
+
 def make_advice(result: dict, rental: bool) -> dict:
     """助言を生成する。Gemini が全滅したら定型文を返す。"""
     from gemini_util import AllModelsFailed
 
-    housing, fix_hint = RENTAL if rental else OWNED
-    prompt = PROMPT.format(
-        housing=housing, fix_hint=fix_hint,
-        result=json.dumps(result, ensure_ascii=False, indent=2),
-    )
+    prompt = build_prompt(result, rental)
     try:
-        response, used = generate(prompt)
+        response, used = generate(prompt, thinking="minimal")  # 文章を書くだけなので考える量は最小に
         return {"source": "gemini", "model": used, "notice": None, "text": response.text}
     except AllModelsFailed as e:
         return {"source": "fallback", "model": None, "notice": FALLBACK_NOTICE,
