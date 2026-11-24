@@ -457,7 +457,7 @@ input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color:
 .sc-lost { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.7; color: #9f1239; }
 .sc-ok { margin: 0; font-size: 12.5px; color: #15803d; }
 
-.stock-table select { min-width: 5.2em; }
+.stock-table select { min-width: 7em; } /* 「衛生用品」など4文字の種類が切れない幅 */
 /* 品名は長くても切れないよう、欄の幅で折り返して高さが伸びる */
 .stock-table td.name { width: 38%; }
 .stock-table textarea { font: inherit; font-size: 12px; line-height: 1.35; padding: 4px 6px; width: 100%; min-width: 7.5em;
