@@ -55,9 +55,9 @@ def photo_id(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]  # app.py の写真の ID と同じ
 
 
-def saved_result(kind, path):
-    """app.py と同じ鍵で、写真1枚の保存済みの判定（measure）・読み取り（stock）を探す。なければ None"""
-    ids = [photo_id(path)]
+def saved_result(kind, paths):
+    """app.py と同じ鍵で、写真（1枚または複数）の保存済みの判定（measure）・読み取り（stock）を探す。なければ None"""
+    ids = sorted(photo_id(p) for p in paths)
     if kind == "measure":
         key = hashlib.sha256(json.dumps([ids, FRIDGE_NAME], ensure_ascii=False).encode()).hexdigest()[:16]
     else:
@@ -73,12 +73,15 @@ def check_photos(ph, need_saved=True):
              ("玄関の水（画面に映さない）", "stock", ph["water"], False), ("寝室の袋（画面に映さない）", "stock", ph["bag"], False)]
     if ph["fridge_before"]:
         items.insert(0, ("冷蔵庫（対策前）", "measure", ph["fridge_before"], True))
-    for label, kind, path, on_camera in items:
-        if not Path(path).exists():
-            raise SystemExit(f"写真が見つかりません：{label} {path}")
-        r = saved_result(kind, path)
+    for label, kind, paths, on_camera in items:
+        if not paths:  # 置かない（--water none など）
+            continue
+        for path in paths:
+            if not Path(path).exists():
+                raise SystemExit(f"写真が見つかりません：{label} {path}")
+        r = saved_result(kind, paths)
         state = (f"保存済み（Gemini {r.get('model')}" + (f"・{r.get('level')}" if kind == "measure" else "") + "）") if r else "保存済みなし"
-        rows.append(f"{label}：{Path(path).name} → {state}")
+        rows.append(f"{label}：{'・'.join(Path(p).name for p in paths)} → {state}")
         if not r:
             missing.append((label, on_camera))
     for row in rows:
@@ -177,7 +180,17 @@ def new_context(browser, **kw):
     return browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=SCALE, **kw)
 
 
-def direct_positions(browser):
+def placements(ph):
+    """置く家具・備蓄・設備（take_screenshots.py の PLACEMENTS が元）。実際の配置に合わせて変える：
+    水の写真を渡さない（--water none）ときは水の置き場所を置かない（水は備蓄品の写真に一緒に写っている）。
+    --alarm のときは洋室に火災警報器を置く（写真なし＝製造年は不明）"""
+    out = [p for p in ts.PLACEMENTS if not (p[0] == "water" and not ph["water"])]
+    if ph.get("alarm"):
+        out.append(("alarm", ts.ALARM_XY, None))
+    return out
+
+
+def direct_positions(browser, places):
     """take_screenshots.py と同じ置き方（目的地に直接落とす）で置いたときの位置を、録画しない画面で測る。
     保存済みの助言は、この位置での判定結果から作ったものなので、録画でも同じ位置に置く"""
     ctx = new_context(browser)
@@ -188,7 +201,7 @@ def direct_positions(browser):
     page.wait_for_selector("#paletteFurniture .pal")
     stage = page.locator("#stage").bounding_box()
     pos = []
-    for key, (ix, iy), action in ts.PLACEMENTS:
+    for key, (ix, iy), action in places:
         cx, cy = ts.to_client(page, ix, iy)
         page.drag_and_drop(f'.pal[data-key="{key}"]', "#stage", target_position={"x": cx - stage["x"], "y": cy - stage["y"]})
         if action:
@@ -247,9 +260,21 @@ def place_slowly(page, key, img_xy, action, final, wait, slow=False, mark=None, 
     return [min(sx, tx), min(sy, ty), max(sx, tx), max(sy, ty)]
 
 
-def attach_photo(page, selector, photo, wait_sel):
-    page.set_input_files(selector, str(photo))
-    page.wait_for_selector(wait_sel)
+def attach_photo(page, selector, photos, wait_sel):
+    """写真（1枚または複数）を付け、全部の縮小画像が出るまで待つ"""
+    page.set_input_files(selector, [str(p) for p in photos])
+    page.wait_for_function(f"document.querySelectorAll('{wait_sel}').length >= {len(photos)}")
+
+
+def read_stock_at(page, img_xy, photos):
+    """画面に映さない置き場所の備蓄品の写真を読み取る（ts.read_stock の複数枚版）"""
+    page.mouse.click(*ts.to_client(page, *img_xy))
+    page.wait_for_selector("#stockBox:not([hidden])")
+    attach_photo(page, "#stockInput", photos, "#stockPhotos .ph img")
+    page.click("#stockReadBtn")
+    page.wait_for_function("document.querySelector('#stockReadBtn').textContent.indexOf('読み取っています') < 0", timeout=400_000)
+    page.wait_for_selector("#stockItems table", timeout=400_000)
+    page.wait_for_timeout(400)
 
 
 def advice_para(page):
@@ -311,7 +336,7 @@ def run_flow(page, ph, finals, wait, scroll, mark=None, rects=None, marks=None):
     page.wait_for_selector("#paletteFurniture .pal")
     wait(300)
     mark("s3_a")
-    for i, ((key, xy, action), final) in enumerate(zip(ts.PLACEMENTS, finals)):
+    for i, ((key, xy, action), final) in enumerate(zip(placements(ph), finals)):
         slow = rec and key in ("bed", "fridge")
         if i == 2:
             mark("s3_rest_a")
@@ -347,11 +372,17 @@ def run_flow(page, ph, finals, wait, scroll, mark=None, rects=None, marks=None):
     mark("s3_b")
     marks["stock_src"] = page.inner_text("#stockMeta")
     # 水・寝室の袋も読み取っておく（録画には使わない。--verify と同じ配置にして、保存済みの助言と一致させる）
-    ts.read_stock(page, ts.WATER_XY, ph["water"], None)
-    ts.read_stock(page, ts.LIGHT_XY, ph["bag"], None)
+    for xy, photos in ((ts.WATER_XY, ph["water"]), (ts.LIGHT_XY, ph["bag"])):
+        if photos:
+            read_stock_at(page, xy, photos)
     # 対策前の写真（あれば）：冷蔵庫に付けて判定しておく（場面5の最初に結果を見せる）
     if ph["fridge_before"]:
-        ts.attach_and_analyze(page, ts.FRIDGE_XY, ph["fridge_before"], None)
+        page.mouse.click(*ts.to_client(page, *ts.FRIDGE_XY))
+        page.wait_for_selector("#measureBox:not([hidden])")
+        attach_photo(page, "#photoInput", ph["fridge_before"], "#photoList .ph img")
+        page.wait_for_timeout(300)
+        page.click("#analyzeBtn")
+        page.wait_for_selector("#measureResult .m-head", timeout=400_000)
         marks["before_src"] = page.inner_text("#measureResult")
 
     # 場面1の素材：判定前の間取り（家具を置いた状態）
@@ -395,8 +426,9 @@ def run_flow(page, ph, finals, wait, scroll, mark=None, rects=None, marks=None):
         mark("s5_before")
         rects["measure_before"] = union(rect_of(page, "#photoList"), rect_of(page, "#measureResult"))
         wait(2000 if rec else 100)
-        page.click("#photoList .x")
-        page.wait_for_selector("#photoList .ph img", state="detached")
+        while page.locator("#photoList .x").count():  # 対策前の写真を全部外す
+            page.locator("#photoList .x").first.click()
+            wait(150)
         wait(400)
         mark("s5_swap")
     attach_photo(page, "#photoInput", ph["fridge_after"], "#photoList .ph img")
@@ -472,7 +504,7 @@ def record(ph):
         # 表示倍率はブラウザの起動時にも指定する（context の device_scale_factor だけだと、録画が 1920×1080 のまま
         # 3840×2160 の左上に置かれることがある）
         browser = p.chromium.launch(channel="chrome", args=[f"--force-device-scale-factor={SCALE}"])
-        finals = direct_positions(browser)
+        finals = direct_positions(browser, placements(ph))
         ctx = new_context(browser, accept_downloads=True, record_video_dir=str(WORK),
                           record_video_size={"width": W * SCALE, "height": H * SCALE})
         ctx.add_init_script(FAKE_CURSOR)
@@ -511,7 +543,7 @@ def record(ph):
         ctx.close()
         browser.close()
     shutil.move(video, WORK / "rec.webm")
-    marks["photos"] = {k: (Path(v).name if v else None) for k, v in ph.items()}
+    marks["photos"] = {k: ("・".join(Path(p).name for p in v) if isinstance(v, list) else v) for k, v in ph.items()}
     (WORK / "marks.json").write_text(json.dumps({"scale": SCALE, "marks": marks, "rects": rects}, ensure_ascii=False, indent=2),
                                      encoding="utf-8")
     ts.reset_sample()
@@ -527,22 +559,28 @@ def prepare_items(ph):
     if ph["fridge_before"]:
         items.insert(0, ("冷蔵庫（対策前）", "measure", ph["fridge_before"], FRIDGE_NAME))
     seen, out = set(), []
-    for it in items:  # 同じ写真を同じ種類で2回送らない（保存の鍵が同じ）
-        if (it[1], photo_id(it[2])) not in seen:
-            seen.add((it[1], photo_id(it[2])))
+    for it in items:  # 置かないもの（写真なし）は飛ばす。同じ写真を同じ種類で2回送らない（保存の鍵が同じ）
+        if not it[2]:
+            continue
+        k = (it[1], tuple(sorted(photo_id(p) for p in it[2])))
+        if k not in seen:
+            seen.add(k)
             out.append(it)
     return out
 
 
-def prepare_photo(kind, path, name):
-    """写真1枚を Gemini で判定・読み取りする（成功するとサーバーがすぐ保存する）。(成功か, 説明)"""
+def prepare_photo(kind, paths, name):
+    """写真（1枚または複数を1件として）を Gemini で判定・読み取りする（成功するとサーバーがすぐ保存する）。(成功か, 説明)"""
     import requests
 
     hid = "sample-1k"
-    with open(path, "rb") as f:
-        r = requests.post(f"{ts.BASE_URL}/api/houses/{hid}/photos", files={"file": (Path(path).name, f)}, timeout=60)
-    r.raise_for_status()
-    body = {"house_id": hid, "photo_ids": [r.json()["id"]], ("name" if kind == "measure" else "spot"): name}
+    ids = []
+    for path in paths:
+        with open(path, "rb") as f:
+            r = requests.post(f"{ts.BASE_URL}/api/houses/{hid}/photos", files={"file": (Path(path).name, f)}, timeout=60)
+        r.raise_for_status()
+        ids.append(r.json()["id"])
+    body = {"house_id": hid, "photo_ids": ids, ("name" if kind == "measure" else "spot"): name}
     try:
         r = requests.post(f"{ts.BASE_URL}/api/{kind}", json=body, timeout=1500)
     except requests.RequestException as e:
@@ -562,7 +600,7 @@ def capture_advice_body(ph):
     bodies = []
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
-        finals = direct_positions(browser)
+        finals = direct_positions(browser, placements(ph))
         ctx = new_context(browser)
         page = ctx.new_page()
         page.on("request", lambda req: bodies.append(req.post_data) if req.url.endswith("/api/advise") else None)
@@ -587,13 +625,13 @@ def prepare(ph):
     ts.wait_server()
     rows, done = [], True
     for label, kind, path, name in prepare_items(ph):
-        r = saved_result(kind, path)
+        r = saved_result(kind, path)  # path は写真のリスト
         if r:
             ok, msg = True, f"保存済み（Gemini {r.get('model')}）"
         else:
             print(f"  {label}：Gemini に送っています…", flush=True)
             ok, msg = prepare_photo(kind, path, name)
-        rows.append(("済み" if ok else "残り", label, Path(path).name, msg))
+        rows.append(("済み" if ok else "残り", label, "・".join(Path(p).name for p in path), msg))
         done &= ok
     if done:  # 助言は写真の結果（備蓄の日数・冷蔵庫の対策）で中身が変わるので、写真が全部済んでから
         print("  助言：録画と同じ操作で依頼の中身を作っています（Gemini は呼びません）…", flush=True)
@@ -1003,11 +1041,16 @@ def warn_results(marks):
 def main():
     ap = argparse.ArgumentParser(description="応募動画（?demo=1 の録画と編集）")
     ap.add_argument("--edit", action="store_true", help="録画せず、前回の録画から編集だけやり直す")
-    ap.add_argument("--fridge-after", default=str(PHOTOS / "fridge_belt.png"), help="冷蔵庫の対策後の写真")
-    ap.add_argument("--fridge-before", default=None, help="冷蔵庫の対策前の写真（省略可）")
-    ap.add_argument("--stock", default=str(PHOTOS / "stock_food.png"), help="備蓄品の写真（画面で読み取る）")
-    ap.add_argument("--water", default=str(PHOTOS / "stock_water.png"), help="玄関の水の写真（画面に映さない）")
-    ap.add_argument("--bag", default=str(PHOTOS / "stock_water.png"), help="寝室の袋の写真（画面に映さない）")
+    ap.add_argument("--fridge-after", nargs="+", default=[str(PHOTOS / "fridge_belt.png")],
+                    help="冷蔵庫の対策後の写真（複数枚は1件として判定）")
+    ap.add_argument("--fridge-before", nargs="+", default=None, help="冷蔵庫の対策前の写真（省略可）")
+    ap.add_argument("--stock", nargs="+", default=[str(PHOTOS / "stock_food.png")],
+                    help="玄関の非常食の置き場所の写真（画面で読み取る。複数枚は1件として読み取る）")
+    ap.add_argument("--water", nargs="+", default=[str(PHOTOS / "stock_water.png")],
+                    help="玄関の水の写真（画面に映さない）。none で水の置き場所を置かない（水が --stock の写真に写っているとき）")
+    ap.add_argument("--bag", nargs="+", default=[str(PHOTOS / "stock_water.png")],
+                    help="寝室の袋の写真（画面に映さない）。none で読み取らない（懐中電灯の置き場所は置く）")
+    ap.add_argument("--alarm", action="store_true", help="洋室に火災警報器を置く（写真なし＝製造年は不明）")
     ap.add_argument("--prepare", action="store_true", help="録画の前に、保存済みのない写真と助言を Gemini で作って保存する")
     args = ap.parse_args()
     if args.edit:
@@ -1015,8 +1058,9 @@ def main():
         edit(d["marks"], d["rects"], d.get("scale", 1))
         print(f"保存: {OUT_MP4.name}, {OUT_LIST.name}")
         return
+    none = lambda v: None if v in (None, ["none"]) else v  # noqa: E731
     ph = {"fridge_after": args.fridge_after, "fridge_before": args.fridge_before, "stock": args.stock,
-          "water": args.water, "bag": args.bag}
+          "water": none(args.water), "bag": none(args.bag), "alarm": args.alarm}
     print("写真：")
     if args.prepare:
         check_photos(ph, need_saved=False)

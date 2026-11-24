@@ -28,6 +28,8 @@ advice_rental.md
 webdata/uploads/
 # 家具・備蓄品・消火器などの写真
 webdata/photos/
+# 撮影用の本物の写真（make_draft_video.py の --prepare に渡すもの）
+photos_real/
 # 作った防災マップ（PDF）
 webdata/maps/
 # 家ごとのデータ（住所・家具の配置など）。サンプルの2軒だけ含める

@@ -117,8 +117,9 @@ def normalize(d: dict) -> dict:
 def _shrink(path, max_side=1600) -> bytes:
     """大きな写真は縮めてから送る（通信量と処理時間を減らす）"""
     import io
+    from PIL import ImageOps
     with Image.open(path) as im:
-        im = im.convert("RGB")
+        im = ImageOps.exif_transpose(im).convert("RGB")  # スマホの写真は向きを EXIF で持つ（縮めると消えて横倒しになる）
         im.thumbnail((max_side, max_side))
         buf = io.BytesIO()
         im.save(buf, "JPEG", quality=88)
