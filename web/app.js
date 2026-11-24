@@ -1342,12 +1342,12 @@ $("staleBack").onclick = () => setStep(3);
 
 // ---------- STEP 5: 助言 ----------
 function md(text) {
-  // 見出し・箇条書き・太字・区切り線だけの小さな Markdown 表示
+  // 見出し・箇条書き・太字・斜体・区切り線だけの小さな Markdown 表示
   const out = [];
   let list = null;
   const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
   for (const raw of String(text).split(/\r?\n/)) {
-    const line = esc(raw).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+    const line = esc(raw).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*\w])\*(?!\s)([^*]+?)\*(?!\*)/g, "$1<i>$2</i>");
     let m;
     if ((m = raw.match(/^(#{1,4})\s+/))) { close(); out.push(`<h${Math.min(4, m[1].length + 2)}>${line.replace(/^#{1,4}\s+/, "")}</h${Math.min(4, m[1].length + 2)}>`); }
     else if (/^\s*(-{3,}|\*{3,})\s*$/.test(raw)) { close(); out.push("<hr>"); }
@@ -1820,7 +1820,7 @@ function renderStock(o) {
       : ["主食", "おかず", "ミルク"].includes(it.category)
         ? `<input data-i="${i}" data-k="meals" type="number" step="0.5" min="0" value="${it.meals ?? 1}" title="1つあたりの食数"><small>食</small>` : "";
     return `<tr class="ex-${ex.state}">
-      <td><input data-i="${i}" data-k="name" value="${esc(it.name)}"></td>
+      <td class="name"><textarea data-i="${i}" data-k="name" rows="1" title="品名">${esc(it.name)}</textarea></td>
       <td><select data-i="${i}" data-k="category">${CATS.map((c) => `<option ${c === it.category ? "selected" : ""}>${c}</option>`).join("")}</select></td>
       <td class="qty"><input data-i="${i}" data-k="count" type="number" min="0" value="${it.count}"><small>${esc(it.unit || "個")}</small></td>
       <td class="qty">${amount}</td>
@@ -1834,6 +1834,7 @@ function renderStock(o) {
   $("stockItems").querySelectorAll("[data-k]").forEach((inp) => (inp.onchange = (e) => {
     const it = st.items[+e.target.dataset.i], k = e.target.dataset.k;
     let v = e.target.value;
+    if (k === "name") v = v.replace(/\s*\n\s*/g, " ").trim();
     if (["count", "volume_l", "meals"].includes(k)) v = v === "" ? null : +v;
     if (k === "expiry" && !/^\d{4}-\d{2}(-\d{2})?$/.test(v)) v = "不明";
     it[k] = v;
@@ -1841,6 +1842,7 @@ function renderStock(o) {
     scheduleSave();
     render();
   }));
+  $("stockItems").querySelectorAll("textarea").forEach((t) => (t.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); t.blur(); } }));
   $("stockItems").querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => { st.items.splice(+b.dataset.del, 1); scheduleSave(); render(); }));
   const t = totalsOf([o]);
   $("stockSpotTotal").textContent = st.items.length ? `この置き場所：水 ${+t.water.toFixed(1)}L・主食 ${t.meals}食・おかず ${t.side}食` : "";

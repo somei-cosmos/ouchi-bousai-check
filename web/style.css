@@ -458,7 +458,12 @@ input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color:
 .sc-ok { margin: 0; font-size: 12.5px; color: #15803d; }
 
 .stock-table select { min-width: 5.2em; }
-.stock-table td:first-child input { min-width: 7.5em; }
+/* 品名は長くても切れないよう、欄の幅で折り返して高さが伸びる */
+.stock-table td.name { width: 38%; }
+.stock-table textarea { font: inherit; font-size: 12px; line-height: 1.35; padding: 4px 6px; width: 100%; min-width: 7.5em;
+  border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); resize: none; overflow: hidden;
+  field-sizing: content; display: block; }
+.stock-table textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 .stock-table td:nth-child(5) input { min-width: 6.6em; }
 
 .btn.print { margin-top: 10px; border-width: 2px; }
