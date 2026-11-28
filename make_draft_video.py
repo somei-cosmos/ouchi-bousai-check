@@ -1058,7 +1058,12 @@ def main():
     ap.add_argument("--alarm", action="store_true", help="洋室に火災警報器を置く（写真なし＝製造年は不明）")
     ap.add_argument("--no-light", action="store_true", help="洋室に懐中電灯を置かない（--bag none と一緒に使う）")
     ap.add_argument("--prepare", action="store_true", help="録画の前に、保存済みのない写真と助言を Gemini で作って保存する")
+    ap.add_argument("--out", default=None, help="出力する mp4 の名前（省略時は draft_video_v4.mp4。場面の一覧は <名前>_scenes.txt）")
     args = ap.parse_args()
+    if args.out:
+        global OUT_MP4, OUT_LIST
+        OUT_MP4 = ROOT / args.out
+        OUT_LIST = ROOT / (Path(args.out).stem + "_scenes.txt")
     if args.edit:
         d = json.loads((WORK / "marks.json").read_text(encoding="utf-8"))
         edit(d["marks"], d["rects"], d.get("scale", 1))
