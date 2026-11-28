@@ -184,7 +184,8 @@ def placements(ph):
     """置く家具・備蓄・設備（take_screenshots.py の PLACEMENTS が元）。実際の配置に合わせて変える：
     水の写真を渡さない（--water none）ときは水の置き場所を置かない（水は備蓄品の写真に一緒に写っている）。
     --alarm のときは洋室に火災警報器を置く（写真なし＝製造年は不明）"""
-    out = [p for p in ts.PLACEMENTS if not (p[0] == "water" and not ph["water"])]
+    out = [p for p in ts.PLACEMENTS if not (p[0] == "water" and not ph["water"])
+           and not (p[0] == "light" and ph.get("no_light"))]
     if ph.get("alarm"):
         out.append(("alarm", ts.ALARM_XY, None))
     return out
@@ -679,8 +680,9 @@ class Clip:
     """録画の区間 [a, b] を dur 秒で見せる（b を省くと a のコマで止める）。カメラは cam0 → cam1 へなめらかに動く。
     kind="pair"：左右の間取りを同じ範囲で切り抜いて並べる（cam0 = 左の枠、cam1 = 右の枠。dz で少しずつ寄る）"""
 
-    def __init__(self, dur, a, b=None, cam0=FULL, cam1=None, kind="rec", dz=0.0, xfade=0.0):
+    def __init__(self, dur, a, b=None, cam0=FULL, cam1=None, kind="rec", dz=0.0, xfade=0.0, text=None):
         self.dur, self.a, self.b, self.xfade = round(dur, 2), a, (a if b is None else b), xfade
+        self.text = text  # このクリップから字幕を切り替える（None なら場面の字幕のまま）
         self.cam0, self.cam1, self.kind, self.dz = cam0, (cam0 if cam1 is None else cam1), kind, dz
 
     @property
@@ -897,7 +899,8 @@ def scenes(m, r):
          "text": "間取り図を渡すと、Gemini が部屋やドア、\nどこがつながっているかまで読み取ります。",
          "clips": [Clip(0.8, m["s2_a"], m["s2_boxes"], FULL, plan),
                    Clip(reveal, m["s2_boxes"], m["s2_revealed"] + 0.3, plan, shrink(plan, 1.03)),  # 枠が1つずつ浮かぶ
-                   Clip(1.6, m["s2_revealed"] + 0.3, m["s2_drag_a"], shrink(plan, 1.03), k),  # K を選び、東の壁のつまみへ寄る
+                   Clip(1.6, m["s2_revealed"] + 0.3, m["s2_drag_a"], shrink(plan, 1.03), k,  # K を選び、東の壁のつまみへ寄る
+                        text="読み取りがずれた所は、ドラッグで手直しできます。"),
                    Clip(2.4, m["s2_drag_a"], m["s2_drag_b"], k),                            # ゆっくりドラッグ
                    Clip(s2_last, m["s2_drag_b"], m["s2_b"], k, plan)]},                    # 玄関の右の辺も直して、引く
         {"no": 3, "title": "家具と備蓄を置く",
@@ -967,6 +970,8 @@ def edit(marks, rects, scale):
         dur = round(sum(c.dur for c in s["clips"]), 2)
         canvas, ah = base_canvas(s["text"], s.get("label"))
         for c in s["clips"]:
+            if c.text:  # 場面の途中で字幕を切り替える（補足の行と帯の高さはそのまま）
+                canvas, ah = base_canvas(c.text, s.get("label"))
             nf = int(round(c.dur * FPS))
             nx = int(round(c.xfade * FPS))  # 直前のコマから、このクリップへクロスフェードするコマ数
             reader = Reader(rec, c.a, c.b, scale) if c.kind in ("rec", "night", "pair") else None
@@ -1051,6 +1056,7 @@ def main():
     ap.add_argument("--bag", nargs="+", default=[str(PHOTOS / "stock_water.png")],
                     help="寝室の袋の写真（画面に映さない）。none で読み取らない（懐中電灯の置き場所は置く）")
     ap.add_argument("--alarm", action="store_true", help="洋室に火災警報器を置く（写真なし＝製造年は不明）")
+    ap.add_argument("--no-light", action="store_true", help="洋室に懐中電灯を置かない（--bag none と一緒に使う）")
     ap.add_argument("--prepare", action="store_true", help="録画の前に、保存済みのない写真と助言を Gemini で作って保存する")
     args = ap.parse_args()
     if args.edit:
@@ -1060,7 +1066,9 @@ def main():
         return
     none = lambda v: None if v in (None, ["none"]) else v  # noqa: E731
     ph = {"fridge_after": args.fridge_after, "fridge_before": args.fridge_before, "stock": args.stock,
-          "water": none(args.water), "bag": none(args.bag), "alarm": args.alarm}
+          "water": none(args.water), "bag": none(args.bag), "alarm": args.alarm, "no_light": args.no_light}
+    if ph["no_light"] and ph["bag"]:
+        raise SystemExit("--no-light のときは --bag none にしてください（袋の写真は懐中電灯の置き場所で読み取るため）")
     print("写真：")
     if args.prepare:
         check_photos(ph, need_saved=False)
