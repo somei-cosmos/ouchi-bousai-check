@@ -926,7 +926,7 @@ def scenes(m, r):
                    Clip(1.2, m["s6_table"], m["s6_table"] + 0.5, focus(r["cmp_plans"], pad=10), cmp_t),
                    Clip(3.2, m["s6_table"] + 0.5, m["s6_b"], cmp_t, tight(r["cmp_table"], 14))]},
         {"no": 7, "title": "Gemini の助言",
-         "text": "冷蔵庫の固定を確かめたうえで、まず枕元の靴など、\n次にやるべきことを Gemini が優先順に提案します。",
+         "text": "冷蔵庫の固定を確かめたうえで、まず枕元の明かりや靴など、\n次にやるべきことを Gemini が優先順に提案します。",
          "clips": [Clip(1.6, m["s7_a"], m["s7_a"] + 1.0, FULL, focus(r["advice_all"], pad=10)),
                    Clip(1.4, m["s7_a"] + 1.0, m["s7_a"] + 1.8, focus(r["advice_all"], pad=10), exact(para, 30, 0)),
                    Clip(7.0, m["s7_a"] + 1.8, m["s7_b"], exact(para, 30, 0), para)]},
